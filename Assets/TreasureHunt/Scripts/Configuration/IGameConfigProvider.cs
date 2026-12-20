@@ -1,7 +1,10 @@
+using System.Threading;
+using Cysharp.Threading.Tasks;
+
 namespace TreasureHunt
 {
     public interface IGameConfigProvider
     {
-        GameConfig Load();
+        UniTask<GameConfig> LoadAsync(CancellationToken cancellationToken);
     }
 }

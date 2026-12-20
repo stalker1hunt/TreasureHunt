@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 namespace TreasureHunt
@@ -14,23 +16,37 @@ namespace TreasureHunt
         [SerializeField] private RewardEntry[] rewards = Array.Empty<RewardEntry>();
 
         public ChestSkin ChestSkin => chestSkin;
-        public IReadOnlyList<RewardEntry> Rewards => rewards;
 
-        public GameConfig Load()
+        public UniTask<GameConfig> LoadAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var options = new List<RewardOption>(rewards.Length);
+            foreach (var entry in rewards)
+            {
+                if (!entry.definition)
+                    throw new ArgumentException("Assign a definition to each reward.");
+
+                options.Add(new RewardOption(entry.definition.Id, entry.min, entry.max));
+            }
+            return UniTask.FromResult(new GameConfig(chestCount, maxAttempts, openingSeconds, options));
+        }
+
+        public IReadOnlyList<RewardDefinition> ResolveRewards(GameConfig config)
         {
             if (!chestSkin || !chestSkin.Closed || !chestSkin.Empty)
                 throw new ArgumentException("Assign the closed and empty chest sprites.");
 
-            var options = new List<RewardOption>();
-            foreach (var entry in rewards)
+            var active = new List<RewardDefinition>(config.Rewards.Count);
+            foreach (var option in config.Rewards)
             {
+                var entry = Array.Find(rewards, item => item.definition && item.definition.Id == option.Id);
                 var reward = entry.definition;
                 if (!reward || !reward.Icon || string.IsNullOrWhiteSpace(reward.DisplayName))
-                    throw new ArgumentException("Each reward needs a definition, name and icon.");
+                    throw new ArgumentException($"Assign a local name and icon for reward '{option.Id}'.");
 
-                options.Add(new RewardOption(reward.Id, entry.min, entry.max));
+                active.Add(reward);
             }
-            return new GameConfig(chestCount, maxAttempts, openingSeconds, options);
+            return active;
         }
     }
 }

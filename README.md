@@ -61,18 +61,22 @@ Edit [GameSettings](Assets/TreasureHunt/Configs/GameSettings.asset) before Play.
 | Rewards | Coins 50–500, Gems 1–15 | Each entry is equally likely. Both amount limits are inclusive. |
 | Chest Skin | [Tropical](Assets/TreasureHunt/Configs/Chests/Tropical.asset) | A win overlays the prize and amount on the empty chest sprite. |
 
-**Add a currency.** In [Currencies](Assets/TreasureHunt/Configs/Currencies), select **Create → Treasure Hunt → Reward**. Give it a unique, stable ID, name and icon sprite. Add it to **Rewards** with a payout range. Its counter appears automatically.
+**Add a currency.** In [Currencies](Assets/TreasureHunt/Configs/Currencies), select **Create → Treasure Hunt → Reward**. Give it a unique, stable ID, name and icon sprite. Add the asset to **GameSettings → Rewards** and set **Min** and **Max**. Its counter appears automatically the next time you press Play. With three or more currencies the wallet shows icons and balances without names.
+
+The wallet follows `GameConfig.Rewards` in order. Before creating the session, the game matches each active ID to a local name and icon in `GameSettings`. An unknown ID blocks play, shows an error on screen and logs the exception in the Console.
 
 Import icons as **Sprite (2D and UI)** with **Single** and **Full Rect**. Add them to the [Gameplay atlas](Assets/TreasureHunt/Art/Gameplay.spriteatlasv2) and check **Pack Preview**. Keep source sprites uncompressed. The atlas uses BC7 on Windows and ASTC 5×5 on Android and iOS.
 
-**Server settings.** Today [IGameConfigProvider.Load](Assets/TreasureHunt/Scripts/Configuration/IGameConfigProvider.cs) reads a local asset. For remote settings I would fetch the values before creating the session. I would check each reward ID against the local icons and build the same [GameConfig](Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs). The round rules would stay unchanged.
+**Loading settings.** [GameScope](Assets/TreasureHunt/Scripts/Bootstrap/GameScope.cs) awaits [IGameConfigProvider.LoadAsync](Assets/TreasureHunt/Scripts/Configuration/IGameConfigProvider.cs) once per scene. The local `GameSettings` asset returns a [GameConfig](Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs) immediately. **Start Game** stays disabled while loading. Unloading the scene cancels the request.
+
+**Server settings.** A remote provider could supply the rules and reward IDs using the same interface. Replace the provider registration in `GameScope` and keep `GameSettings` for the local chest skin, currency names and icons. The local payout ranges would then be unused.
 
 ## Verification
 
 Open **Window → General → Test Runner** and run both tabs.
 
 - [EditMode](Assets/Tests/EditMode/TreasureHuntSessionTests.cs) covers late completions, cancellation, repeated taps, win and loss rules, reward totals, configuration and disposal.
-- [PlayMode](Assets/Tests/PlayMode/MainSceneTests.cs) loads Main with two chests and a one-second timer for this test only. It switches chests through UI Toolkit, simulates pause and resume, then reopens a chest and checks the attempt count.
+- [PlayMode](Assets/Tests/PlayMode/MainSceneTests.cs) swaps the provider in Main. It checks delayed loading, cancellation on scene unload, unknown reward IDs, switching and pausing. A Gems-only round verifies the single counter reaches 7.
 
 Minimizing the Windows player preserved all attempts. After restoring it, a new tap took the full two seconds. On an Android emulator, pressing Home preserved the attempt during opening and the full payout during the reward animation.
 

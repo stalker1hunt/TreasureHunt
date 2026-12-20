@@ -1,4 +1,7 @@
 using System.Collections;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -9,22 +12,88 @@ using VContainer.Unity;
 
 namespace TreasureHunt.Tests
 {
-    // VContainer needs a distinct implementation type to override the scene's GameConfig singleton.
-    internal class SwitchingConfig : GameConfig
+    internal class TestConfigProvider : IGameConfigProvider
     {
-        public SwitchingConfig() : base(2, 2, 1f, new[] { new RewardOption("coins", 1, 1) }) { }
+        public readonly UniTaskCompletionSource<GameConfig> Result = new();
+        public CancellationToken Token { get; private set; }
+
+        public UniTask<GameConfig> LoadAsync(CancellationToken cancellationToken)
+        {
+            Token = cancellationToken;
+            return Result.Task;
+        }
     }
 
     public class MainSceneTests
     {
-        [UnityTest]
-        public IEnumerator SwitchingAndPausingAreFreeAndTheChestCanReopen()
+        private static IEnumerator LoadMain(TestConfigProvider provider)
         {
-            using (LifetimeScope.Enqueue(builder => builder.RegisterInstance<GameConfig>(new SwitchingConfig())))
+            using (LifetimeScope.Enqueue(builder => builder.RegisterInstance<IGameConfigProvider>(provider)))
             {
                 yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Additive);
             }
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator StartWaitsForConfigAndOnlyTheConfiguredCurrencyIsShownAndCredited()
+        {
+            var provider = new TestConfigProvider();
+            yield return LoadMain(provider);
+            var root = Object.FindFirstObjectByType<GameScope>().GetComponent<UIDocument>().rootVisualElement;
+            var wallet = root.Q("wallet");
+            var start = root.Q<Button>("start");
+            Assert.That(start.enabledSelf, Is.False);
+            Assert.That(wallet.childCount, Is.Zero);
+            Assert.That(root.Q("board").childCount, Is.Zero);
+
+            provider.Result.TrySetResult(new GameConfig(1, 1, 0.05f, new[] { new RewardOption("gems", 7, 7) }));
+            yield return null;
+            Assert.That(start.enabledSelf, Is.True);
+            Assert.That(wallet.childCount, Is.EqualTo(1));
+            Assert.That(wallet.Q<Label>(className: "counter-name").text, Is.EqualTo("Gems"));
+
+            Submit(start);
+            yield return null;
+            Submit(root.Q<Button>(className: "chest"));
+            var balance = wallet.Q<Label>(className: "counter-value");
+            yield return new WaitUntil(() => balance.text == "7", System.TimeSpan.FromSeconds(5),
+                () => Assert.Fail("The Gems counter did not show the payout."));
+        }
+
+        [UnityTest]
+        public IEnumerator UnloadingCancelsThePendingConfigLoad()
+        {
+            var provider = new TestConfigProvider();
+            yield return LoadMain(provider);
+            yield return SceneManager.UnloadSceneAsync("Main");
+            Assert.That(provider.Token.IsCancellationRequested, Is.True);
+            // Even a provider that ignores cancellation can finish after the scene is gone.
+            provider.Result.TrySetResult(new GameConfig(1, 1, 1f, new[] { new RewardOption("coins", 1, 1) }));
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator UnknownRewardShowsAnErrorBeforePlay()
+        {
+            var provider = new TestConfigProvider();
+            provider.Result.TrySetResult(new GameConfig(1, 1, 1f,
+                new[] { new RewardOption("coins", 1, 1), new RewardOption("unknown", 1, 1) }));
+            LogAssert.Expect(LogType.Exception, new Regex("ArgumentException: .*'unknown'"));
+            yield return LoadMain(provider);
+            var root = Object.FindFirstObjectByType<GameScope>().GetComponent<UIDocument>().rootVisualElement;
+            Assert.That(root.Q("screen").ClassListContains("error"), Is.True);
+            Assert.That(root.Q<Label>("hint").text, Does.Contain("unknown"));
+            Assert.That(root.Q("wallet").childCount, Is.Zero);
+            Assert.That(root.Q("board").childCount, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchingAndPausingAreFreeAndTheChestCanReopen()
+        {
+            var provider = new TestConfigProvider();
+            provider.Result.TrySetResult(new GameConfig(2, 2, 1f, new[] { new RewardOption("coins", 1, 1) }));
+            yield return LoadMain(provider);
 
             var scope = Object.FindFirstObjectByType<GameScope>();
             var session = scope.Container.Resolve<TreasureHuntSession>();
@@ -75,7 +144,8 @@ namespace TreasureHunt.Tests
         [UnityTearDown]
         public IEnumerator UnloadMain()
         {
-            yield return SceneManager.UnloadSceneAsync("Main");
+            if (SceneManager.GetSceneByName("Main").isLoaded)
+                yield return SceneManager.UnloadSceneAsync("Main");
         }
     }
 }

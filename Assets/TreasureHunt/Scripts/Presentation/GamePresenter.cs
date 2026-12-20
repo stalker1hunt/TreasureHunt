@@ -1,9 +1,9 @@
 using System;
-using VContainer.Unity;
+using System.Collections.Generic;
 
 namespace TreasureHunt
 {
-    public class GamePresenter : IStartable, ITickable, IDisposable
+    public class GamePresenter : IDisposable
     {
         private readonly GameView _view;
         private readonly TreasureHuntSession _session;
@@ -18,10 +18,10 @@ namespace TreasureHunt
             _rewardService = rewardService;
         }
 
-        public void Start()
+        public void Start(ChestSkin skin, IReadOnlyList<RewardDefinition> rewards)
         {
             _session.StateChanged += Render;
-            _view.Bind(_config, _session.StartRound, _session.SelectChest);
+            _view.Bind(_config, skin, rewards, _session.StartRound, _session.SelectChest);
         }
 
         private void Render()

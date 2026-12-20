@@ -8,7 +8,6 @@ namespace TreasureHunt
     public class GameView
     {
         private readonly UIDocument _document;
-        private readonly GameSettings _settings;
         private readonly List<ChestView> _chests = new();
         private readonly Dictionary<string, RewardCounterView> _counters = new();
 
@@ -20,13 +19,17 @@ namespace TreasureHunt
         private RewardFlightView _flight;
         private Action _startRound;
 
-        public GameView(UIDocument document, GameSettings settings)
+        public GameView(UIDocument document) => _document = document;
+
+        public void ShowLoading()
         {
-            _document = document;
-            _settings = settings;
+            var root = _document.rootVisualElement;
+            root.Q<Button>("start").SetEnabled(false);
+            root.Q<Label>("hint").text = "Loading game settings…";
         }
 
-        public void Bind(GameConfig config, Action startRound, Action<int> selectChest)
+        public void Bind(GameConfig config, ChestSkin skin, IReadOnlyList<RewardDefinition> rewards,
+            Action startRound, Action<int> selectChest)
         {
             var root = _document.rootVisualElement;
             root.RegisterCallback<GeometryChangedEvent>(ApplySafeArea);
@@ -38,11 +41,12 @@ namespace TreasureHunt
             _start = root.Q<Button>("start");
             _startRound = startRound;
             _start.clicked += _startRound;
+            _start.SetEnabled(true);
 
             var wallet = _screen.Q("wallet");
-            wallet.EnableInClassList("compact", _settings.Rewards.Count > 2);
-            foreach (var entry in _settings.Rewards)
-                _counters.Add(entry.definition.Id, new RewardCounterView(wallet, entry.definition));
+            wallet.EnableInClassList("compact", rewards.Count > 2);
+            foreach (var reward in rewards)
+                _counters.Add(reward.Id, new RewardCounterView(wallet, reward));
 
             var board = _screen.Q("board");
             int columns = Mathf.CeilToInt(Mathf.Sqrt(config.ChestCount));
@@ -53,7 +57,7 @@ namespace TreasureHunt
                 row.style.maxHeight = _document.panelSettings.referenceResolution.x / (float)columns;
                 board.Add(row);
                 for (int i = first; i < Mathf.Min(first + columns, config.ChestCount); i++)
-                    _chests.Add(new ChestView(row, _settings.ChestSkin, i, columns, selectChest));
+                    _chests.Add(new ChestView(row, skin, i, columns, selectChest));
             }
 
             string tries = config.MaxAttempts == 1 ? "attempt" : "attempts";

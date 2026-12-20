@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VContainer;
@@ -10,10 +13,11 @@ namespace TreasureHunt
     {
         [SerializeField] private GameSettings settings;
         [SerializeField] private UIDocument uiDocument;
-        
+
         private GameView _view;
         private TreasureHuntSession _session;
-        private string _settingsError;
+        private GamePresenter _presenter;
+        private GameConfig _config;
 
         protected override void Configure(IContainerBuilder builder)
         {
@@ -23,26 +27,14 @@ namespace TreasureHunt
                 return;
             }
 
-            _view = new GameView(uiDocument, settings);
+            _view = new GameView(uiDocument);
             if (!settings)
-            {
-                _settingsError = "Assign Game Settings to the scene.";
                 return;
-            }
 
-            IGameConfigProvider provider = settings;
-            GameConfig config;
-            try
-            {
-                config = provider.Load();
-            }
-            catch (ArgumentException error)
-            {
-                _settingsError = error.Message;
-                return;
-            }
-
-            builder.RegisterInstance(config);
+            builder.RegisterInstance<IGameConfigProvider>(settings);
+            // The session and presenter must wait for the same validated snapshot.
+            builder.Register<GameConfig>(_ => _config ??
+                throw new InvalidOperationException("Game settings are not ready."), Lifetime.Scoped);
             builder.RegisterInstance(_view);
             // Share one gameplay RNG independently of Unity's global random state.
             // Tests can supply a deterministic generator.
@@ -50,16 +42,55 @@ namespace TreasureHunt
             builder.Register<IRewardService, RewardService>(Lifetime.Scoped);
             builder.Register<IChestOpeningService>(_ => new ChestOpeningService(), Lifetime.Scoped);
             builder.Register<TreasureHuntSession>(Lifetime.Scoped);
-            builder.RegisterEntryPoint<GamePresenter>();
-            builder.RegisterBuildCallback(container => _session = container.Resolve<TreasureHuntSession>());
+            builder.Register<GamePresenter>(Lifetime.Scoped);
         }
 
         private void Start()
         {
             // UIDocument builds its visual tree after the scope's Awake.
-            if (_settingsError != null)
-                _view.ShowError(_settingsError);
+            if (_view == null)
+                return;
+
+            if (!settings)
+            {
+                _view.ShowError("Assign Game Settings to the scene.");
+                return;
+            }
+
+            StartGameAsync(destroyCancellationToken).Forget();
         }
+
+        private async UniTask StartGameAsync(CancellationToken token)
+        {
+            _view.ShowLoading();
+            var provider = Container.Resolve<IGameConfigProvider>();
+            IReadOnlyList<RewardDefinition> rewards;
+            try
+            {
+                var config = await provider.LoadAsync(token);
+                await UniTask.SwitchToMainThread(token);
+                rewards = settings.ResolveRewards(config);
+                _config = config;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception error)
+            {
+                await UniTask.SwitchToMainThread();
+                Debug.LogException(error);
+                if (!token.IsCancellationRequested)
+                    _view.ShowError(error.Message);
+                return;
+            }
+
+            _session = Container.Resolve<TreasureHuntSession>();
+            _presenter = Container.Resolve<GamePresenter>();
+            _presenter.Start(settings.ChestSkin, rewards);
+        }
+
+        private void Update() => _presenter?.Tick();
 
         private void OnApplicationPause(bool paused)
         {
