@@ -1,0 +1,5 @@
+{
+  "name": "TreasureHunt.PlayModeTests",
+  "references": ["TreasureHunt", "TreasureHunt.Application", "TreasureHunt.Domain", "VContainer", "UniTask"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

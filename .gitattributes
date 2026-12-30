@@ -1,0 +1,2 @@
+# Unified diffs must keep their context lines intact on Windows.
+*.patch text eol=lf -whitespace

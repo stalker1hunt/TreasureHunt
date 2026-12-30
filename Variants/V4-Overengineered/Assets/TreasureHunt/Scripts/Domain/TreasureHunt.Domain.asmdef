@@ -1,0 +1,5 @@
+{
+  "name": "TreasureHunt.Domain",
+  "rootNamespace": "TreasureHunt",
+  "noEngineReferences": true
+}

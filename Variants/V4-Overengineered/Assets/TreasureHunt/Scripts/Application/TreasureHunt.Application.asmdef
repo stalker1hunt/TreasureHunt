@@ -1,0 +1,6 @@
+{
+  "name": "TreasureHunt.Application",
+  "rootNamespace": "TreasureHunt",
+  "references": ["TreasureHunt.Domain", "UniTask"],
+  "noEngineReferences": true
+}

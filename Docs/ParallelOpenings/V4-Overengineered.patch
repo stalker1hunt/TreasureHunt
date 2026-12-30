@@ -1,0 +1,764 @@
+diff --git a/Variants/V4-Overengineered/Assets/Tests/EditMode/GameMediatorTests.cs b/Variants/V4-Overengineered/Assets/Tests/EditMode/GameMediatorTests.cs
+--- a/Variants/V4-Overengineered/Assets/Tests/EditMode/GameMediatorTests.cs
++++ b/Variants/V4-Overengineered/Assets/Tests/EditMode/GameMediatorTests.cs
+@@ -59,6 +59,106 @@
+         }
+ 
+         [Test]
++        public void ReplaceOldestWithoutResettingTheOtherTimerThenPauseBoth()
++        {
++            var config = new GameConfig(4, 3, 1f, new[] { new RewardOption("coins", 7, 7) }, 2);
++            using var scope = BuildGame(config, new Random(1));
++            var game = scope.Resolve<GameMediator>();
++            game.Send(new StartRound());
++            game.Send(new SelectChest(1));
++            _frame.TrySetResult(0.25f);
++            var oldest = _frame;
++            var firstToken = _token;
++            game.Send(new SelectChest(2));
++            _frame.TrySetResult(0.4f);
++            var second = _frame;
++            var secondToken = _token;
++            game.Send(new SelectChest(2));
++            Assert.That(_frame, Is.SameAs(second));
++            Assert.That(game.Query(new ReadProgress(0)).Value.Progress, Is.EqualTo(0.25f));
++            Assert.That(game.Query(new ReadProgress(1)).Value.Progress, Is.EqualTo(0.4f));
++
++            game.Send(new SelectChest(3));
++            var third = _frame;
++            var thirdToken = _token;
++            Assert.That(firstToken.IsCancellationRequested, Is.True);
++            Assert.That(secondToken.IsCancellationRequested, Is.False);
++            oldest.TrySetResult(1f);
++            var board = game.Query(new ReadBoard());
++            Assert.That(board.Opening, Is.EqualTo(new[] { false, false, true, true }));
++            Assert.That(game.Query(new ReadProgress(0)).Value.Progress, Is.EqualTo(0.4f));
++            Assert.That(game.Query(new ReadProgress(1)).Value.Progress, Is.Zero);
++
++            game.Send(new CancelOpening());
++            Assert.That(secondToken.IsCancellationRequested, Is.True);
++            Assert.That(thirdToken.IsCancellationRequested, Is.True);
++            second.TrySetResult(1f);
++            third.TrySetResult(1f);
++            board = game.Query(new ReadBoard());
++            Assert.That(board.ActiveCount, Is.Zero);
++            Assert.That(board.State, Is.EqualTo(RoundState.Ready));
++            Assert.That(board.AttemptsLeft, Is.EqualTo(3));
++        }
++
++        [Test]
++        public void OneRemainingAttemptAllowsOneTimerAndDoesNotReopenAnEmptyChest()
++        {
++            var config = new GameConfig(4, 2, 1f, new[] { new RewardOption("coins", 7, 7) }, 2);
++            using var scope = BuildGame(config, new Random(1));
++            var game = scope.Resolve<GameMediator>();
++            game.Send(new StartRound());
++            game.Send(new SelectChest(1));
++            var first = _frame;
++            game.Send(new SelectChest(2));
++            var second = _frame;
++            var secondToken = _token;
++            first.TrySetResult(1f);
++            var board = game.Query(new ReadBoard());
++            Assert.That(board.State, Is.EqualTo(RoundState.Opening));
++            Assert.That(board.AttemptsLeft, Is.EqualTo(1));
++            Assert.That(board.Capacity, Is.EqualTo(1));
++
++            game.Send(new SelectChest(1));
++            Assert.That(secondToken.IsCancellationRequested, Is.False);
++            game.Send(new SelectChest(3));
++            Assert.That(secondToken.IsCancellationRequested, Is.True);
++            second.TrySetResult(1f);
++            Assert.That(game.Query(new ReadBoard()).AttemptsLeft, Is.EqualTo(1));
++            _frame.TrySetResult(1f);
++            board = game.Query(new ReadBoard());
++            Assert.That(board.State, Is.EqualTo(RoundState.Lost));
++            Assert.That(board.AttemptsLeft, Is.Zero);
++            Assert.That(board.Chests[2], Is.EqualTo(ChestState.Closed));
++            Assert.That(_openingService.Active, Is.Empty);
++        }
++
++        [Test]
++        public void WinningTimerCancelsOtherCompletionsEvenAfterRestart()
++        {
++            var config = new GameConfig(3, 2, 1f, new[] { new RewardOption("coins", 7, 7) }, 2);
++            using var scope = BuildGame(config, new Random(1));
++            var game = scope.Resolve<GameMediator>();
++            game.Send(new StartRound());
++            game.Send(new SelectChest(1));
++            var first = _frame;
++            var firstToken = _token;
++            game.Send(new SelectChest(0));
++            _frame.TrySetResult(1f);
++            Assert.That(firstToken.IsCancellationRequested, Is.True);
++            Assert.That(game.Query(new ReadBoard()).Balance, Is.EqualTo(7));
++            Assert.That(_openingService.Active, Is.Empty);
++
++            game.Send(new StartRound());
++            game.Send(new SelectChest(1));
++            first.TrySetResult(1f);
++            var board = game.Query(new ReadBoard());
++            Assert.That(board.AttemptsLeft, Is.EqualTo(2));
++            Assert.That(board.Chests[1], Is.EqualTo(ChestState.Closed));
++            Assert.That(board.ActiveCount, Is.EqualTo(1));
++            Assert.That(scope.Resolve<Wallet>().Balance("coins"), Is.EqualTo(7));
++        }
++
++        [Test]
+         public void ReturningToFirstChestIgnoresBothOldCompletions()
+         {
+             _game.Send(new SelectChest(0));
+@@ -72,8 +172,8 @@
+ 
+             first.TrySetResult(1f);
+             second.TrySetResult(1f);
+-            Assert.That(_openingService.Current.ChestIndex, Is.Zero);
+-            Assert.That(_openingService.Current.Progress, Is.Zero);
++            Assert.That(_openingService.Active[0].ChestIndex, Is.Zero);
++            Assert.That(_openingService.Active[0].Progress, Is.Zero);
+             Assert.That(Round.AttemptsLeft, Is.EqualTo(2));
+             Assert.That(Round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(_wallet.Balance("Coins"), Is.Zero);
+@@ -89,12 +189,12 @@
+             _frame.TrySetResult(0.5f);
+             _game.Send(new SelectChest(1));
+             _game.Send(new StartRound());
+-            Assert.That(_openingService.Current.Progress, Is.EqualTo(0.5f));
++            Assert.That(_openingService.Active[0].Progress, Is.EqualTo(0.5f));
+             _frame.TrySetResult(0.5f);
+             Assert.That(Round.GetChest(1), Is.EqualTo(ChestState.Empty));
+             Assert.That(Round.AttemptsLeft, Is.EqualTo(1));
+             _game.Send(new SelectChest(1));
+-            Assert.That(_openingService.Current, Is.Null);
++            Assert.That(_openingService.Active, Is.Empty);
+ 
+             _game.Send(new SelectChest(0));
+             _frame.TrySetResult(1f);
+@@ -102,7 +202,7 @@
+             Assert.That(Round.AttemptsLeft, Is.EqualTo(1));
+             Assert.That(Round.GetChest(0), Is.EqualTo(ChestState.Treasure));
+             _game.Send(new SelectChest(0));
+-            Assert.That(_openingService.Current, Is.Null);
++            Assert.That(_openingService.Active, Is.Empty);
+             Assert.That(_wallet.Balance("Coins"), Is.EqualTo(7));
+ 
+             _game.Send(new StartRound());
+@@ -120,7 +220,7 @@
+             _game.Send(new SelectChest(2));
+             _frame.TrySetResult(1f);
+             _game.Send(new SelectChest(0));
+-            Assert.That(_openingService.Current, Is.Null);
++            Assert.That(_openingService.Active, Is.Empty);
+             Assert.That(Round.State, Is.EqualTo(RoundState.Lost));
+             Assert.That(Round.AttemptsLeft, Is.Zero);
+             Assert.That(_wallet.Balance("Coins"), Is.Zero);
+@@ -181,9 +281,9 @@
+         public void RevealingAnEmptyChestTwiceCostsOnlyOneAttempt()
+         {
+             var round = Round;
+-            Assert.That(round.TrySelect(1), Is.True);
++            Assert.That(round.TrySelect(1, out _), Is.True);
+             Assert.That(round.TryReveal(1, out _), Is.True);
+-            Assert.That(round.TrySelect(1), Is.False);
++            Assert.That(round.TrySelect(1, out _), Is.False);
+             Assert.That(round.TryReveal(1, out _), Is.False);
+             Assert.That(round.AttemptsLeft, Is.EqualTo(1));
+             Assert.That(round.State, Is.EqualTo(RoundState.Ready));
+@@ -193,11 +293,11 @@
+         public void CannotRevealTheTreasureAfterLosing()
+         {
+             var round = Round;
+-            round.TrySelect(1);
++            round.TrySelect(1, out _);
+             round.TryReveal(1, out _);
+-            round.TrySelect(2);
++            round.TrySelect(2, out _);
+             round.TryReveal(2, out _);
+-            Assert.That(round.TrySelect(0), Is.False);
++            Assert.That(round.TrySelect(0, out _), Is.False);
+ 
+             Assert.That(round.TryReveal(0, out _), Is.False);
+             Assert.That(round.State, Is.EqualTo(RoundState.Lost));
+@@ -208,9 +308,9 @@
+         public void CannotRevealAnotherChestAfterWinning()
+         {
+             var round = Round;
+-            round.TrySelect(0);
++            round.TrySelect(0, out _);
+             round.TryReveal(0, out _);
+-            Assert.That(round.TrySelect(1), Is.False);
++            Assert.That(round.TrySelect(1, out _), Is.False);
+ 
+             Assert.That(round.TryReveal(1, out _), Is.False);
+             Assert.That(round.State, Is.EqualTo(RoundState.Won));
+@@ -231,7 +331,7 @@
+             _frame.TrySetCanceled(_token);
+ 
+             Assert.That(changes, Is.EqualTo(1));
+-            Assert.That(_openingService.Current, Is.Null);
++            Assert.That(_openingService.Active, Is.Empty);
+             Assert.That(Round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(Round.AttemptsLeft, Is.EqualTo(2));
+             Assert.That(_wallet.Balance("Coins"), Is.Zero);
+@@ -243,7 +343,7 @@
+             _game.Send(new SelectChest(0));
+             _openingService.Dispose();
+             Assert.That(_token.IsCancellationRequested, Is.True);
+-            Assert.That(_openingService.Current, Is.Null);
++            Assert.That(_openingService.Active, Is.Empty);
+             _frame.TrySetResult(1f);
+             Assert.That(Round.State, Is.EqualTo(RoundState.Opening));
+             Assert.That(Round.GetChest(0), Is.EqualTo(ChestState.Closed));
+diff --git a/Variants/V4-Overengineered/Assets/Tests/PlayMode/MainSceneTests.cs b/Variants/V4-Overengineered/Assets/Tests/PlayMode/MainSceneTests.cs
+--- a/Variants/V4-Overengineered/Assets/Tests/PlayMode/MainSceneTests.cs
++++ b/Variants/V4-Overengineered/Assets/Tests/PlayMode/MainSceneTests.cs
+@@ -121,14 +121,14 @@
+             var round = rounds.Current;
+             int attempts = round.AttemptsLeft;
+             Submit(chests[0]);
+-            Assert.That(openings.Current.ChestIndex, Is.Zero);
++            Assert.That(openings.Active[0].ChestIndex, Is.Zero);
+             Submit(chests[1]);
+-            Assert.That(openings.Current.ChestIndex, Is.EqualTo(1));
++            Assert.That(openings.Active[0].ChestIndex, Is.EqualTo(1));
+             Assert.That(chests[0].enabledSelf, Is.True);
+             Assert.That(chests[1].ClassListContains("opening"), Is.True);
+ 
+             scope.SendMessage("OnApplicationPause", true);
+-            Assert.That(openings.Current, Is.Null);
++            Assert.That(openings.Active, Is.Empty);
+             Assert.That(chests[1].enabledSelf, Is.True);
+             Assert.That(chests[1].ClassListContains("opening"), Is.False);
+             scope.SendMessage("OnApplicationPause", false);
+@@ -138,8 +138,8 @@
+             Assert.That(round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(round.GetChest(1), Is.EqualTo(ChestState.Closed));
+             Submit(chests[1]);
+-            Assert.That(openings.Current.ChestIndex, Is.EqualTo(1));
+-            yield return new WaitUntil(() => openings.Current == null, System.TimeSpan.FromSeconds(5),
++            Assert.That(openings.Active[0].ChestIndex, Is.EqualTo(1));
++            yield return new WaitUntil(() => openings.Active.Count == 0, System.TimeSpan.FromSeconds(5),
+                 () => Assert.Fail("The resumed opening did not finish."));
+ 
+             Assert.That(round.GetChest(0), Is.EqualTo(ChestState.Closed));
+@@ -147,6 +147,39 @@
+             int cost = round.GetChest(1) == ChestState.Empty ? 1 : 0;
+             Assert.That(round.AttemptsLeft, Is.EqualTo(attempts - cost));
+             Assert.That(chests[1].ClassListContains("opening"), Is.False);
++        }
++
++        [UnityTest]
++        public IEnumerator TwoVisibleTimersSurviveAnExchangeAndPauseClosesBoth()
++        {
++            var provider = new TestConfigProvider();
++            provider.Result.TrySetResult(new GameConfig(3, 3, 10f, new[] { new RewardOption("coins", 1, 1) }, 2));
++            yield return LoadMain(provider);
++            var scope = Object.FindFirstObjectByType<GameScope>();
++            var root = scope.GetComponent<UIDocument>().rootVisualElement;
++            Submit(root.Q<Button>("start"));
++            yield return null;
++            var chests = root.Query<Button>(className: "chest").ToList();
++            Submit(chests[0]);
++            Submit(chests[1]);
++            var first = chests[0].Q(className: "progress-fill");
++            var second = chests[1].Q(className: "progress-fill");
++            yield return new WaitUntil(() => first.style.width.value.value > 0 && second.style.width.value.value > 0,
++                System.TimeSpan.FromSeconds(5), () => Assert.Fail("Both timers must update."));
++            float previous = second.style.width.value.value;
++            Submit(chests[2]);
++            Assert.That(chests[0].enabledSelf, Is.True);
++            Assert.That(chests[1].ClassListContains("opening"), Is.True);
++            Assert.That(chests[2].ClassListContains("opening"), Is.True);
++            Assert.That(second.style.width.value.value, Is.EqualTo(previous));
++
++            scope.SendMessage("OnApplicationPause", true);
++            foreach (var chest in chests)
++                Assert.That(chest.enabledSelf, Is.True);
++            var round = scope.Container.Resolve<IRoundRepository>().Current;
++            Assert.That(round.AttemptsLeft, Is.EqualTo(3));
++            Assert.That(round.ActiveIndices, Is.Empty);
++            Assert.That(scope.Container.Resolve<IChestOpeningService>().Active, Is.Empty);
+         }
+ 
+         private static void Submit(Button button)
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Configs/GameSettings.asset b/Variants/V4-Overengineered/Assets/TreasureHunt/Configs/GameSettings.asset
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Configs/GameSettings.asset
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Configs/GameSettings.asset
+@@ -14,6 +14,7 @@
+   m_EditorClassIdentifier: TreasureHunt::TreasureHunt.GameSettings
+   chestCount: 9
+   maxAttempts: 3
++  maxParallelOpenings: 1
+   openingSeconds: 2
+   chestSkin: {fileID: 11400000, guid: 69afb2fc3f99bc342aeb04cc0ff35482, type: 2}
+   rewards:
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigDocument.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigDocument.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigDocument.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigDocument.cs
+@@ -6,13 +6,16 @@
+     {
+         public int ChestCount { get; }
+         public int MaxAttempts { get; }
++        public int MaxParallelOpenings { get; }
+         public float OpeningSeconds { get; }
+         public IReadOnlyList<RewardOption> Rewards { get; }
+ 
+-        public ConfigDocument(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards)
++        public ConfigDocument(int chestCount, int maxAttempts, float openingSeconds,
++            IReadOnlyList<RewardOption> rewards, int maxParallelOpenings)
+         {
+             ChestCount = chestCount;
+             MaxAttempts = maxAttempts;
++            MaxParallelOpenings = maxParallelOpenings;
+             OpeningSeconds = openingSeconds;
+             Rewards = rewards;
+         }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigPipeline.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigPipeline.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigPipeline.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Configuration/ConfigPipeline.cs
+@@ -14,7 +14,7 @@
+             var document = await _backend.FetchAsync(cancellationToken);
+             cancellationToken.ThrowIfCancellationRequested();
+             return new GameConfig(document.ChestCount, document.MaxAttempts,
+-                document.OpeningSeconds, document.Rewards);
++                document.OpeningSeconds, document.Rewards, document.MaxParallelOpenings);
+         }
+     }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CancelOpeningHandler.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CancelOpeningHandler.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CancelOpeningHandler.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CancelOpeningHandler.cs
+@@ -16,7 +16,7 @@
+             if (_rounds.Current?.TryCancel() != true)
+                 return false;
+ 
+-            _timer.CancelCurrent();
++            _timer.CancelAll();
+             return true;
+         }
+     }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CompleteOpeningHandler.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CompleteOpeningHandler.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CompleteOpeningHandler.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/CompleteOpeningHandler.cs
+@@ -4,11 +4,13 @@
+     {
+         private readonly IRoundRepository _rounds;
+         private readonly RewardPipeline _rewards;
++        private readonly IChestOpeningService _timers;
+ 
+-        public CompleteOpeningHandler(IRoundRepository rounds, RewardPipeline rewards)
++        public CompleteOpeningHandler(IRoundRepository rounds, RewardPipeline rewards, IChestOpeningService timers)
+         {
+             _rounds = rounds;
+             _rewards = rewards;
++            _timers = timers;
+         }
+ 
+         internal bool Handle(CompleteOpening command)
+@@ -16,6 +18,8 @@
+             if (!_rounds.Current.TryReveal(command.Index, out var won))
+                 return false;
+ 
++            if (_rounds.Current.Finished)
++                _timers.CancelAll();
+             if (won.HasValue)
+                 _rewards.Handle(won.Value);
+             return true;
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/RoundQueryHandler.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/RoundQueryHandler.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/RoundQueryHandler.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/RoundQueryHandler.cs
+@@ -18,8 +18,10 @@
+ 
+         public (int Index, float Progress)? Handle(ReadProgress query)
+         {
+-            var current = _timer.Current;
+-            return current == null ? null : (current.ChestIndex, current.Progress);
++            if ((uint)query.Slot >= (uint)_timer.Active.Count)
++                return null;
++            var item = _timer.Active[query.Slot];
++            return (item.ChestIndex, item.Progress);
+         }
+     }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/SelectChestHandler.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/SelectChestHandler.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/SelectChestHandler.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/SelectChestHandler.cs
+@@ -18,10 +18,11 @@
+         public bool Handle(SelectChest command, Action<int> completed)
+         {
+             // A tap on an empty or already opening chest cannot disturb the timer.
+-            if (_rounds.Current?.TrySelect(command.Index) != true)
++            var round = _rounds.Current;
++            if (round == null || !round.TrySelect(command.Index, out var evicted))
+                 return false;
+ 
+-            _timer.Open(command.Index, _config.OpeningSeconds, completed);
++            _timer.Open(command.Index, _config.OpeningSeconds, evicted, completed);
+             return true;
+         }
+     }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/ChestOpeningService.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/ChestOpeningService.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/ChestOpeningService.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/ChestOpeningService.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Collections.Generic;
+ using System.Threading;
+ using Cysharp.Threading.Tasks;
+ 
+@@ -8,18 +9,23 @@
+     {
+         private readonly Func<CancellationToken, UniTask<float>> _waitForNextFrame;
+ 
+-        public ChestOpeningOperation Current { get; private set; }
++        private readonly List<ChestOpeningOperation> _active = new();
++
++        public IReadOnlyList<ChestOpeningOperation> Active => _active;
+ 
+         public ChestOpeningService(Func<CancellationToken, UniTask<float>> waitForNextFrame)
+         {
+             _waitForNextFrame = waitForNextFrame;
+         }
+ 
+-        public void Open(int index, float seconds, Action<int> reveal)
++        public void Open(int index, float seconds, int? evicted, Action<int> reveal)
+         {
+-            CancelCurrent();
+-            Current = new ChestOpeningOperation(index);
+-            OpenAsync(Current, seconds, reveal).Forget();
++            if (evicted.HasValue)
++                CancelAt(_active.FindIndex(item => item.ChestIndex == evicted.Value));
++
++            var operation = new ChestOpeningOperation(index);
++            _active.Add(operation);
++            OpenAsync(operation, seconds, reveal).Forget();
+         }
+ 
+         private async UniTask OpenAsync(ChestOpeningOperation operation, float seconds, Action<int> reveal)
+@@ -27,25 +33,26 @@
+             await operation.RunAsync(seconds, _waitForNextFrame);
+ 
+             // A → B → A reuses a chest index, but each selection has its own operation.
+-            if (Current != operation)
++            if (!_active.Remove(operation))
+                 return;
+ 
+-            Current = null;
+             reveal(operation.ChestIndex);
+         }
+ 
+-        public bool CancelCurrent()
++        public void CancelAll()
+         {
+-            if (Current == null)
+-                return false;
+-
+-            // Cancellation can resume OpenAsync immediately.
+-            var previous = Current;
+-            Current = null;
+-            previous.Cancel();
+-            return true;
++            while (_active.Count > 0)
++                CancelAt(_active.Count - 1);
+         }
+ 
+-        public void Dispose() => CancelCurrent();
++        private void CancelAt(int index)
++        {
++            // Cancellation can resume OpenAsync immediately.
++            var previous = _active[index];
++            _active.RemoveAt(index);
++            previous.Cancel();
++        }
++
++        public void Dispose() => CancelAll();
+     }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/IChestOpeningService.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/IChestOpeningService.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/IChestOpeningService.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Opening/IChestOpeningService.cs
+@@ -1,11 +1,12 @@
+ using System;
++using System.Collections.Generic;
+ 
+ namespace TreasureHunt
+ {
+     public interface IChestOpeningService
+     {
+-        ChestOpeningOperation Current { get; }
+-        void Open(int index, float seconds, Action<int> reveal);
+-        bool CancelCurrent();
++        IReadOnlyList<ChestOpeningOperation> Active { get; }
++        void Open(int index, float seconds, int? evicted, Action<int> reveal);
++        void CancelAll();
+     }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/BoardSnapshot.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/BoardSnapshot.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/BoardSnapshot.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/BoardSnapshot.cs
+@@ -8,7 +8,9 @@
+         public int AttemptsLeft { get; }
+         public RoundState State { get; }
+         public IReadOnlyList<ChestState> Chests { get; }
+-        public int? OpeningIndex { get; }
++        public IReadOnlyList<bool> Opening { get; }
++        public int ActiveCount { get; }
++        public int Capacity { get; }
+         public Reward? Payout { get; }
+         public long Balance { get; }
+ 
+@@ -16,7 +18,12 @@
+         {
+             AttemptsLeft = round.AttemptsLeft;
+             State = round.State;
+-            OpeningIndex = round.OpeningIndex;
++            ActiveCount = round.ActiveIndices.Count;
++            Capacity = round.Capacity;
++            var opening = new bool[round.ChestCount];
++            foreach (int index in round.ActiveIndices)
++                opening[index] = true;
++            Opening = Array.AsReadOnly(opening);
+             var chests = new ChestState[round.ChestCount];
+             for (int i = 0; i < chests.Length; i++)
+                 chests[i] = round.GetChest(i);
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/ReadProgress.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/ReadProgress.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/ReadProgress.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Queries/ReadProgress.cs
+@@ -1,4 +1,8 @@
+ namespace TreasureHunt
+ {
+-    public readonly struct ReadProgress { }
++    public readonly struct ReadProgress
++    {
++        public int Slot { get; }
++        public ReadProgress(int slot) => Slot = slot;
++    }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Configuration/GameConfig.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Configuration/GameConfig.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Configuration/GameConfig.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Configuration/GameConfig.cs
+@@ -7,15 +7,19 @@
+     {
+         public int ChestCount { get; }
+         public int MaxAttempts { get; }
++        public int MaxParallelOpenings { get; }
+         public float OpeningSeconds { get; }
+         public IReadOnlyList<RewardOption> Rewards { get; }
+ 
+-        public GameConfig(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards)
++        public GameConfig(int chestCount, int maxAttempts, float openingSeconds,
++            IReadOnlyList<RewardOption> rewards, int maxParallelOpenings = 1)
+         {
+             if (chestCount < 1)
+                 throw new ArgumentException("Set the chest count to at least 1.");
+             if (maxAttempts < 1 || maxAttempts > chestCount)
+                 throw new ArgumentException($"Set attempts between 1 and {chestCount}.");
++            if (maxParallelOpenings < 1)
++                throw new ArgumentException("Allow at least one opening at a time.");
+             if (!float.IsFinite(openingSeconds) || openingSeconds <= 0)
+                 throw new ArgumentException("Opening time must be a positive, finite number of seconds.");
+             if (rewards == null || rewards.Count == 0)
+@@ -32,6 +36,7 @@
+ 
+             ChestCount = chestCount;
+             MaxAttempts = maxAttempts;
++            MaxParallelOpenings = maxParallelOpenings;
+             OpeningSeconds = openingSeconds;
+             Rewards = new List<RewardOption>(rewards).AsReadOnly();
+         }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Gameplay/GameRound.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Gameplay/GameRound.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Gameplay/GameRound.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Gameplay/GameRound.cs
+@@ -1,15 +1,21 @@
++using System;
++using System.Collections.Generic;
++
+ namespace TreasureHunt
+ {
+     public class GameRound
+     {
+         private readonly ChestState[] _chests;
+         private readonly int _winningIndex;
++        private readonly int _limit;
++        private readonly List<int> _active = new();
+         private readonly RoundStateMachine _machine = new();
+ 
+         public RoundState State => _machine.State;
+         public bool Finished => _machine.IsIn(RoundState.Finished);
+         public int ChestCount => _chests.Length;
+-        public int? OpeningIndex { get; private set; }
++        public IReadOnlyList<int> ActiveIndices => _active;
++        public int Capacity => Math.Min(_limit, AttemptsLeft);
+         public int AttemptsLeft { get; private set; }
+         public Reward Reward { get; }
+ 
+@@ -17,18 +23,25 @@
+         {
+             _chests = new ChestState[config.ChestCount];
+             _winningIndex = winningIndex;
++            _limit = config.MaxParallelOpenings;
+             AttemptsLeft = config.MaxAttempts;
+             Reward = reward;
+         }
+ 
+         public ChestState GetChest(int index) => _chests[index];
+ 
+-        public bool TrySelect(int index)
++        public bool TrySelect(int index, out int? evicted)
+         {
+-            if (!AvailableChest.Matches(_chests, OpeningIndex, index) || !_machine.TryFire(RoundSignal.Select))
++            evicted = null;
++            if (!AvailableChest.Matches(_chests, _active, index) || !_machine.TryFire(RoundSignal.Select))
+                 return false;
+ 
+-            OpeningIndex = index;
++            if (_active.Count == Capacity)
++            {
++                evicted = _active[0];
++                _active.RemoveAt(0);
++            }
++            _active.Add(index);
+             return true;
+         }
+ 
+@@ -37,22 +50,26 @@
+             if (!_machine.TryFire(RoundSignal.Cancel))
+                 return false;
+ 
+-            OpeningIndex = null;
++            _active.Clear();
+             return true;
+         }
+ 
+         public bool TryReveal(int index, out RoundWon? won)
+         {
+             won = null;
+-            if (OpeningIndex != index)
++            if (!_active.Contains(index))
+                 return false;
+ 
+             bool treasure = index == _winningIndex;
+-            var miss = AttemptsLeft == 1 ? RoundSignal.LastMiss : RoundSignal.Miss;
++            var miss = AttemptsLeft == 1 ? RoundSignal.LastMiss :
++                _active.Count > 1 ? RoundSignal.MissWithTimersLeft : RoundSignal.Miss;
+             if (!_machine.TryFire(treasure ? RoundSignal.FindTreasure : miss))
+                 return false;
+ 
+-            OpeningIndex = null;
++            if (Finished)
++                _active.Clear();
++            else
++                _active.Remove(index);
+             _chests[index] = treasure ? ChestState.Treasure : ChestState.Empty;
+             if (treasure)
+                 won = new RoundWon(Reward);
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Specifications/AvailableChest.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Specifications/AvailableChest.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Specifications/AvailableChest.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/Specifications/AvailableChest.cs
+@@ -4,8 +4,8 @@
+ {
+     internal static class AvailableChest
+     {
+-        public static bool Matches(IReadOnlyList<ChestState> chests, int? activeIndex, int index) =>
++        public static bool Matches(IReadOnlyList<ChestState> chests, ICollection<int> active, int index) =>
+             index >= 0 && index < chests.Count &&
+-            chests[index] == ChestState.Closed && activeIndex != index;
++            chests[index] == ChestState.Closed && !active.Contains(index);
+     }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundSignal.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundSignal.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundSignal.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundSignal.cs
+@@ -1,4 +1,4 @@
+ namespace TreasureHunt
+ {
+-    internal enum RoundSignal { Select, Cancel, Miss, LastMiss, FindTreasure }
++    internal enum RoundSignal { Select, Cancel, Miss, MissWithTimersLeft, LastMiss, FindTreasure }
+ }
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundStateMachine.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundStateMachine.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundStateMachine.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Domain/StateMachine/RoundStateMachine.cs
+@@ -18,6 +18,7 @@
+             [(RoundState.Playing, RoundSignal.Select)] = RoundState.Opening,
+             [(RoundState.Opening, RoundSignal.Cancel)] = RoundState.Ready,
+             [(RoundState.Opening, RoundSignal.Miss)] = RoundState.Ready,
++            [(RoundState.Opening, RoundSignal.MissWithTimersLeft)] = RoundState.Opening,
+             [(RoundState.Opening, RoundSignal.LastMiss)] = RoundState.Lost,
+             [(RoundState.Opening, RoundSignal.FindTreasure)] = RoundState.Won
+         };
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Infrastructure/Configuration/GameSettings.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Infrastructure/Configuration/GameSettings.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Infrastructure/Configuration/GameSettings.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Infrastructure/Configuration/GameSettings.cs
+@@ -9,6 +9,7 @@
+     {
+         [Min(1)] [SerializeField] private int chestCount = 9;
+         [Min(1)] [SerializeField] private int maxAttempts = 3;
++        [Min(1)] [SerializeField] private int maxParallelOpenings = 1;
+         [Min(0.01f)] [SerializeField] private float openingSeconds = 2;
+         [SerializeField] private ChestSkin chestSkin;
+         [SerializeField] private RewardEntry[] rewards = Array.Empty<RewardEntry>();
+@@ -25,7 +26,7 @@
+ 
+                 options.Add(new RewardOption(entry.definition.Id, entry.min, entry.max));
+             }
+-            return new ConfigDocument(chestCount, maxAttempts, openingSeconds, options);
++            return new ConfigDocument(chestCount, maxAttempts, openingSeconds, options, maxParallelOpenings);
+         }
+ 
+         public IReadOnlyList<RewardDefinition> ResolveRewards(GameConfig config)
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/Bindings/GameBinding.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/Bindings/GameBinding.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/Bindings/GameBinding.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/Bindings/GameBinding.cs
+@@ -31,7 +31,7 @@
+             var board = model.Board;
+             _view.ShowAttempts(board.AttemptsLeft, model.MaxAttempts);
+             for (int i = 0; i < board.Chests.Count; i++)
+-                _view.ShowChest(i, board.Chests[i], board.OpeningIndex == i, !model.Finished);
++                _view.ShowChest(i, board.Chests[i], board.Opening[i], !model.Finished);
+ 
+             if (board.Payout.HasValue)
+                 _view.ShowWin(model.TreasureIndex, board.Payout.Value, board.Balance);
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
+@@ -43,7 +43,8 @@
+             _button.EnableInClassList("empty", state == ChestState.Empty);
+             _button.EnableInClassList("winner", state == ChestState.Treasure);
+             _button.EnableInClassList("opening", opening);
+-            Progress = 0;
++            if (!opening)
++                Progress = 0;
+         }
+ 
+         public void Unbind() => _button.clicked -= _click;
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/BoardViewModel.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/BoardViewModel.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/BoardViewModel.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/BoardViewModel.cs
+@@ -33,7 +33,14 @@
+                     break;
+                 case RoundState.Opening:
+                     Status = "Opening...";
+-                    Hint = closed > 1 ? "Tap another chest to switch for free." : string.Empty;
++                    if (closed == board.ActiveCount)
++                        Hint = string.Empty;
++                    else if (board.ActiveCount < board.Capacity)
++                        Hint = "Tap another chest to open it too.";
++                    else if (board.ActiveCount == 1)
++                        Hint = "Tap another chest to switch for free.";
++                    else
++                        Hint = "Tap another chest to replace the oldest timer.";
+                     break;
+                 case RoundState.Ready:
+                     Status = board.AttemptsLeft == maxAttempts ? "Pick a chest" : "Keep looking!";
+diff --git a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/GameViewModel.cs b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/GameViewModel.cs
+--- a/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/GameViewModel.cs
++++ b/Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Presentation/ViewModels/GameViewModel.cs
+@@ -28,7 +28,7 @@
+ 
+         public void Tick()
+         {
+-            if (_mediator.Query(new ReadProgress()) is { } operation)
++            for (int slot = 0; _mediator.Query(new ReadProgress(slot)) is { } operation; slot++)
+                 _progress.OnNext(operation);
+         }
+ 

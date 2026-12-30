@@ -1,0 +1,270 @@
+#lagoon {
+    flex-grow: 1;
+    background-color: rgb(0, 94, 113);
+    background-image: url("project://database/Assets/TreasureHunt/Art/Lagoon.png?fileID=21300000&guid=e296e41f93387c845a503610651567cd&type=3#Lagoon");
+    background-size: cover;
+    -unity-font-definition: initial;
+    -unity-font: url("../Art/LilitaOne-Regular.ttf");
+    color: white;
+    -unity-text-align: middle-center;
+}
+
+#safe-area {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+}
+
+#screen {
+    width: 100%;
+    height: 100%;
+    max-width: 820px;
+    max-height: 1550px;
+    align-items: center;
+}
+
+#screen Label {
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+    color: white;
+}
+
+#screen Button {
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+    border-width: 0;
+    transition-property: scale;
+    transition-duration: 100ms;
+}
+
+#wallet {
+    width: 96%;
+    height: 9.5%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+}
+
+.counter {
+    height: 64px;
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 14px 0 25px;
+    padding: 0 17px 0 52px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    background-color: rgba(3, 41, 64, 0.95);
+    border-color: rgb(255, 213, 105);
+    border-width: 3px;
+    border-radius: 40px;
+}
+
+.counter-icon {
+    position: absolute;
+    left: -40px;
+    width: 102px;
+    height: 86px;
+    background-size: contain;
+}
+
+#screen .counter-name {
+    color: rgb(170, 234, 241);
+    font-size: 28px;
+}
+
+#screen .counter-value {
+    font-size: 40px;
+    -unity-text-align: middle-right;
+    flex-grow: 1;
+}
+
+#screen .compact .counter-name { display: none; }
+
+#logo, #hero {
+    background-size: contain;
+}
+
+#logo {
+    width: 60%;
+    height: 15%;
+    background-image: url("project://database/Assets/TreasureHunt/Art/Logo.png?fileID=21300000&guid=bed39c577b1d04444a92ae5e46f515cc&type=3#Logo");
+}
+
+.title #logo {
+    margin-top: 1.5%;
+    width: 90%;
+    height: 25%;
+}
+
+#hero {
+    display: none;
+    background-image: url("project://database/Assets/TreasureHunt/Art/Island.png?fileID=21300000&guid=0ccd45852ba66e345bfb492a738278d5&type=3#Island");
+    width: 89%;
+    height: 35%;
+    margin-top: 4%;
+}
+
+.title #hero { display: flex; }
+.title #attempts, .title #board, .title #status { display: none; }
+
+#screen #attempts {
+    margin-top: 1.5%;
+    font-size: 33px;
+    padding: 4px 32px 7px 32px;
+    color: rgb(255, 246, 202);
+    background-color: rgba(4, 47, 67, 0.9);
+    border-radius: 40px;
+    border-width: 2px;
+    border-color: rgb(255, 218, 125);
+}
+
+#board {
+    flex-grow: 1;
+    width: 94%;
+    margin-top: 1.5%;
+    max-height: 52%;
+    justify-content: center;
+}
+
+.row {
+    flex-direction: row;
+    justify-content: center;
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.chest {
+    align-items: center;
+    justify-content: center;
+}
+
+.chest:disabled { opacity: 1; }
+
+.shadow {
+    position: absolute;
+    width: 78%;
+    height: 18%;
+    bottom: 7%;
+    border-radius: 50%;
+    background-color: rgba(0, 36, 52, 0.32);
+}
+
+.chest-image {
+    width: 96%;
+    height: 96%;
+    align-items: center;
+    justify-content: center;
+    background-size: contain;
+    transition-property: translate, scale, opacity;
+    transition-duration: 130ms;
+}
+
+.empty .chest-image { opacity: 0.74; }
+.chest:hover:enabled .chest-image { translate: 0 -3%; scale: 1.04 1.04; }
+.chest:active:enabled .chest-image { scale: 0.93 0.93; }
+.chest.opening .chest-image { translate: 0 -7%; scale: 1.06 1.06; }
+.chest.winner .chest-image { scale: 1.05 1.05; }
+
+.reward-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.chest-loot, .flying-reward {
+    position: absolute;
+    background-size: contain;
+}
+
+.flying-reward {
+    width: 68px;
+    height: 68px;
+    top: -34px;
+    left: -34px;
+    visibility: hidden;
+}
+
+#screen .reward-amount {
+    position: absolute;
+    align-self: center;
+    top: 60%;
+    height: 26%;
+    padding: 0 5%;
+    border-radius: 40px;
+    background-color: rgba(42, 18, 5, 0.78);
+    -unity-text-outline-width: 2px;
+    -unity-text-outline-color: rgb(42, 18, 5);
+}
+
+.track {
+    display: none;
+    position: absolute;
+    bottom: 0;
+    width: 85%;
+    height: 11%;
+    background-color: rgb(6, 42, 60);
+    border-radius: 20px;
+    border-width: 3px;
+    border-color: rgb(255, 229, 139);
+    overflow: hidden;
+}
+
+.opening .track { display: flex; }
+.progress-fill { height: 100%; background-color: rgb(167, 247, 53); border-radius: 18px; }
+
+#message {
+    width: 100%;
+    height: 12%;
+    align-items: center;
+    justify-content: center;
+}
+
+.title #message { height: 7%; }
+
+#screen #status, #screen #hint {
+    -unity-text-outline-color: rgb(4, 54, 69);
+    text-shadow: 0 4px 1px rgba(2, 42, 55, 0.85);
+}
+
+#screen #status {
+    font-size: 57px;
+    -unity-text-outline-width: 4px;
+    color: rgb(255, 235, 132);
+}
+
+#screen #hint {
+    width: 96%;
+    font-size: 33px;
+    -unity-text-outline-width: 3px;
+    white-space: normal;
+}
+
+#screen.title #hint { font-size: 36px; }
+#screen.won #hint { display: none; }
+
+#screen #start {
+    background-image: url("project://database/Assets/TreasureHunt/Art/Button.png?fileID=21300000&guid=f9201dde90a8faf448a794bb53124ce1&type=3#Button");
+    background-size: 100% 100%;
+    width: 59%;
+    height: 10.5%;
+    padding-bottom: 4px;
+    margin-bottom: 5%;
+    font-size: 56px;
+    color: white;
+    -unity-text-outline-width: 4px;
+    -unity-text-outline-color: rgb(18, 93, 33);
+    text-shadow: 0 4px 1px rgb(18, 93, 33);
+}
+
+#screen.title #start { width: 68%; height: 12.5%; font-size: 64px; }
+#screen #start:hover { scale: 1.03 1.03; }
+#screen #start:active { scale: 0.96 0.96; }
+/* Reserve the restart button's space so the grid stays put when a round ends. */
+#screen.playing #start { visibility: hidden; }
+#screen.error #start, #screen.error #attempts, #screen.error #board { display: none; }
+#screen.error #message { height: 40%; }

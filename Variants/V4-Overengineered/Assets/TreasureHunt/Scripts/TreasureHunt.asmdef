@@ -1,0 +1,5 @@
+{
+  "name": "TreasureHunt",
+  "rootNamespace": "TreasureHunt",
+  "references": ["TreasureHunt.Application", "TreasureHunt.Domain", "UniTask", "VContainer"]
+}

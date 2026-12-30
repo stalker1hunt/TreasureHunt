@@ -1,4 +1,24 @@
-# This .gitignore file should be placed at the root of your Unity project directory
+# Each folder under Variants is its own Unity project.
+.idea/
+ProfilerCaptures/
+/Variants/*/[Ll]ibrary/
+/Variants/*/[Tt]emp/
+/Variants/*/[Oo]bj/
+/Variants/*/[Bb]uild/
+/Variants/*/[Bb]uilds/
+/Variants/*/[Ll]ogs/
+/Variants/*/[Uu]ser[Ss]ettings/
+/Variants/*/[Mm]emoryCaptures/
+/Variants/*/[Rr]ecordings/
+/Variants/*/UIElementsSchema/
+/Variants/*/[Aa]ssets/Plugins/Editor/JetBrains*
+/Variants/*/[Aa]ssets/_Recovery*/
+/Variants/*/[Aa]ssets/InitTestScene*.unity*
+/Variants/*/[Aa]ssets/StreamingAssets/aa/
+/Variants/*/[Aa]ssets/StreamingAssets/aa.meta
+/Variants/*/[Aa]ssets/AssetStoreTools*
+/Variants/*/*_BackUpThisFolder_ButDontShipItWithYourGame/
+/Variants/*/*_BurstDebugInformation_DoNotShip/
 #
 # Get latest from https://github.com/github/gitignore/blob/main/Unity.gitignore
 #

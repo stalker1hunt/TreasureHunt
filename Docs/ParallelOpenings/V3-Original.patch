@@ -1,0 +1,385 @@
+diff --git a/Variants/V3-Original/Assets/Tests/EditMode/TreasureHuntSessionTests.cs b/Variants/V3-Original/Assets/Tests/EditMode/TreasureHuntSessionTests.cs
+--- a/Variants/V3-Original/Assets/Tests/EditMode/TreasureHuntSessionTests.cs
++++ b/Variants/V3-Original/Assets/Tests/EditMode/TreasureHuntSessionTests.cs
+@@ -40,6 +40,56 @@
+         }
+ 
+         [Test]
++        public void TwoTimersRetainProgressAndCancelOnWin()
++        {
++            var config = new GameConfig(3, 2, 1f, new[] { new RewardOption("Coins", 7, 7) }, 2);
++            var game = new TreasureHuntSession(config, new FirstChestWins(), _rewardService, _openingService);
++            game.StartRound();
++            game.SelectChest(1);
++            var first = _frame;
++            game.SelectChest(2);
++            _frame.TrySetResult(0.4f);
++            var second = _frame;
++            game.SelectChest(0);
++            var third = _frame;
++            first.TrySetResult(1f);
++            Assert.That(game.Openings.Count, Is.EqualTo(2));
++            Assert.That(game.IsOpening(1), Is.False);
++            Assert.That(game.Openings[0].Progress, Is.EqualTo(0.4f));
++
++            third.TrySetResult(1f);
++            Assert.That(game.Openings, Is.Empty);
++            game.StartRound();
++            second.TrySetResult(1f);
++            Assert.That(game.Round.AttemptsLeft, Is.EqualTo(2));
++            Assert.That(_rewardService.Balance("Coins"), Is.EqualTo(7));
++        }
++
++        [Test]
++        public void PauseCancelsBothAndLastAttemptAllowsOnlyOne()
++        {
++            var config = new GameConfig(3, 2, 1f, new[] { new RewardOption("Coins", 7, 7) }, 2);
++            var game = new TreasureHuntSession(config, new FirstChestWins(), _rewardService, _openingService);
++            game.StartRound();
++            game.SelectChest(2);
++            var first = _frame;
++            game.SelectChest(0);
++            var second = _frame;
++            game.CancelOpening();
++            first.TrySetResult(1f);
++            second.TrySetResult(1f);
++            Assert.That(game.Openings, Is.Empty);
++            Assert.That(game.Round.AttemptsLeft, Is.EqualTo(2));
++
++            game.SelectChest(1);
++            _frame.TrySetResult(1f);
++            game.SelectChest(2);
++            game.SelectChest(0);
++            Assert.That(game.Openings.Count, Is.EqualTo(1));
++            Assert.That(game.IsOpening(0), Is.True);
++        }
++
++        [Test]
+         public void ReturningToFirstChestIgnoresBothOldCompletions()
+         {
+             _session.SelectChest(0);
+@@ -53,8 +103,8 @@
+ 
+             first.TrySetResult(1f);
+             second.TrySetResult(1f);
+-            Assert.That(_session.Opening.ChestIndex, Is.Zero);
+-            Assert.That(_session.Opening.Progress, Is.Zero);
++            Assert.That(_session.Openings[0].ChestIndex, Is.Zero);
++            Assert.That(_session.Openings[0].Progress, Is.Zero);
+             Assert.That(_session.Round.AttemptsLeft, Is.EqualTo(2));
+             Assert.That(_session.Round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(_rewardService.Balance("Coins"), Is.Zero);
+@@ -70,12 +120,12 @@
+             _frame.TrySetResult(0.5f);
+             _session.SelectChest(1);
+             _session.StartRound();
+-            Assert.That(_session.Opening.Progress, Is.EqualTo(0.5f));
++            Assert.That(_session.Openings[0].Progress, Is.EqualTo(0.5f));
+             _frame.TrySetResult(0.5f);
+             Assert.That(_session.Round.GetChest(1), Is.EqualTo(ChestState.Empty));
+             Assert.That(_session.Round.AttemptsLeft, Is.EqualTo(1));
+             _session.SelectChest(1);
+-            Assert.That(_session.Opening, Is.Null);
++            Assert.That(_session.Openings, Is.Empty);
+ 
+             _session.SelectChest(0);
+             _frame.TrySetResult(1f);
+@@ -83,7 +133,7 @@
+             Assert.That(_session.Round.AttemptsLeft, Is.EqualTo(1));
+             Assert.That(_session.Round.GetChest(0), Is.EqualTo(ChestState.Treasure));
+             _session.SelectChest(0);
+-            Assert.That(_session.Opening, Is.Null);
++            Assert.That(_session.Openings, Is.Empty);
+             Assert.That(_rewardService.Balance("Coins"), Is.EqualTo(7));
+ 
+             _session.StartRound();
+@@ -101,7 +151,7 @@
+             _session.SelectChest(2);
+             _frame.TrySetResult(1f);
+             _session.SelectChest(0);
+-            Assert.That(_session.Opening, Is.Null);
++            Assert.That(_session.Openings, Is.Empty);
+             Assert.That(_session.Round.State, Is.EqualTo(RoundState.Lost));
+             Assert.That(_session.Round.AttemptsLeft, Is.Zero);
+             Assert.That(_rewardService.Balance("Coins"), Is.Zero);
+@@ -187,7 +237,7 @@
+             _frame.TrySetCanceled(_token);
+ 
+             Assert.That(changes, Is.EqualTo(1));
+-            Assert.That(_session.Opening, Is.Null);
++            Assert.That(_session.Openings, Is.Empty);
+             Assert.That(_session.Round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(_session.Round.AttemptsLeft, Is.EqualTo(2));
+             Assert.That(_rewardService.Balance("Coins"), Is.Zero);
+@@ -199,7 +249,7 @@
+             _session.SelectChest(0);
+             _openingService.Dispose();
+             Assert.That(_token.IsCancellationRequested, Is.True);
+-            Assert.That(_session.Opening, Is.Null);
++            Assert.That(_session.Openings, Is.Empty);
+             _frame.TrySetResult(1f);
+             Assert.That(_session.Round.State, Is.EqualTo(RoundState.Playing));
+             Assert.That(_rewardService.Balance("Coins"), Is.Zero);
+diff --git a/Variants/V3-Original/Assets/Tests/PlayMode/MainSceneTests.cs b/Variants/V3-Original/Assets/Tests/PlayMode/MainSceneTests.cs
+--- a/Variants/V3-Original/Assets/Tests/PlayMode/MainSceneTests.cs
++++ b/Variants/V3-Original/Assets/Tests/PlayMode/MainSceneTests.cs
+@@ -106,14 +106,14 @@
+             var round = session.Round;
+             int attempts = round.AttemptsLeft;
+             Submit(chests[0]);
+-            Assert.That(session.Opening.ChestIndex, Is.Zero);
++            Assert.That(session.Openings[0].ChestIndex, Is.Zero);
+             Submit(chests[1]);
+-            Assert.That(session.Opening.ChestIndex, Is.EqualTo(1));
++            Assert.That(session.Openings[0].ChestIndex, Is.EqualTo(1));
+             Assert.That(chests[0].enabledSelf, Is.True);
+             Assert.That(chests[1].ClassListContains("opening"), Is.True);
+ 
+             scope.SendMessage("OnApplicationPause", true);
+-            Assert.That(session.Opening, Is.Null);
++            Assert.That(session.Openings, Is.Empty);
+             Assert.That(chests[1].enabledSelf, Is.True);
+             Assert.That(chests[1].ClassListContains("opening"), Is.False);
+             scope.SendMessage("OnApplicationPause", false);
+@@ -123,8 +123,8 @@
+             Assert.That(round.GetChest(0), Is.EqualTo(ChestState.Closed));
+             Assert.That(round.GetChest(1), Is.EqualTo(ChestState.Closed));
+             Submit(chests[1]);
+-            Assert.That(session.Opening.ChestIndex, Is.EqualTo(1));
+-            yield return new WaitUntil(() => session.Opening == null, System.TimeSpan.FromSeconds(5),
++            Assert.That(session.Openings[0].ChestIndex, Is.EqualTo(1));
++            yield return new WaitUntil(() => session.Openings.Count == 0, System.TimeSpan.FromSeconds(5),
+                 () => Assert.Fail("The resumed opening did not finish."));
+ 
+             Assert.That(round.GetChest(0), Is.EqualTo(ChestState.Closed));
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
+@@ -5,13 +5,17 @@
+ {
+     public class GameConfig
+     {
++        public int MaxParallelOpenings { get; }
+         public int ChestCount { get; }
+         public int MaxAttempts { get; }
+         public float OpeningSeconds { get; }
+         public IReadOnlyList<RewardOption> Rewards { get; }
+ 
+-        public GameConfig(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards)
++        public GameConfig(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards,
++            int maxParallelOpenings = 1)
+         {
++            if (maxParallelOpenings < 1)
++                throw new ArgumentException("Allow at least one active opening.");
+             if (chestCount < 1)
+                 throw new ArgumentException("Set the chest count to at least 1.");
+             if (maxAttempts < 1 || maxAttempts > chestCount)
+@@ -30,6 +34,7 @@
+                     throw new ArgumentException($"Reward '{option.Id}' needs a minimum of at least 1 and a maximum at least as large.");
+             }
+ 
++            MaxParallelOpenings = maxParallelOpenings;
+             ChestCount = chestCount;
+             MaxAttempts = maxAttempts;
+             OpeningSeconds = openingSeconds;
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameSettings.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameSettings.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameSettings.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Configuration/GameSettings.cs
+@@ -11,6 +11,7 @@
+     {
+         [Min(1)] [SerializeField] private int chestCount = 9;
+         [Min(1)] [SerializeField] private int maxAttempts = 3;
++        [Min(1)] [SerializeField] private int maxParallelOpenings = 1;
+         [Min(0.01f)] [SerializeField] private float openingSeconds = 2;
+         [SerializeField] private ChestSkin chestSkin;
+         [SerializeField] private RewardEntry[] rewards = Array.Empty<RewardEntry>();
+@@ -28,7 +29,7 @@
+ 
+                 options.Add(new RewardOption(entry.definition.Id, entry.min, entry.max));
+             }
+-            return UniTask.FromResult(new GameConfig(chestCount, maxAttempts, openingSeconds, options));
++            return UniTask.FromResult(new GameConfig(chestCount, maxAttempts, openingSeconds, options, maxParallelOpenings));
+         }
+ 
+         public IReadOnlyList<RewardDefinition> ResolveRewards(GameConfig config)
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Collections.Generic;
+ 
+ namespace TreasureHunt
+ {
+@@ -11,7 +12,8 @@
+ 
+         public event Action StateChanged;
+         public GameRound Round { get; private set; }
+-        public ChestOpeningOperation Opening => _openingService.Current;
++        public IReadOnlyList<ChestOpeningOperation> Openings => _openingService.Active;
++        public bool IsOpening(int index) => _openingService.IsOpening(index);
+ 
+         public TreasureHuntSession(GameConfig config, Random random,
+             IRewardService rewardService, IChestOpeningService openingService)
+@@ -35,10 +37,11 @@
+ 
+         public void SelectChest(int index)
+         {
+-            if (Round == null || !Round.CanOpen(index) || Opening?.ChestIndex == index)
++            if (Round == null || !Round.CanOpen(index) || IsOpening(index))
+                 return;
+ 
+-            _openingService.Open(index, _config.OpeningSeconds, Reveal);
++            int limit = Math.Min(Round.AttemptsLeft, _config.MaxParallelOpenings);
++            _openingService.Open(index, _config.OpeningSeconds, Reveal, limit);
+             StateChanged?.Invoke();
+         }
+ 
+@@ -53,6 +56,8 @@
+             if (!Round.TryReveal(index))
+                 return;
+ 
++            if (Round.State != RoundState.Playing)
++                _openingService.CancelCurrent();
+             if (Round.State == RoundState.Won)
+                 _rewardService.Grant(Round.Reward);
+ 
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Collections.Generic;
+ using System.Threading;
+ using Cysharp.Threading.Tasks;
+ using UnityEngine;
+@@ -9,18 +10,22 @@
+     {
+         private readonly Func<CancellationToken, UniTask<float>> _waitForNextFrame;
+ 
+-        public ChestOpeningOperation Current { get; private set; }
++        private readonly List<ChestOpeningOperation> _active = new();
++        public IReadOnlyList<ChestOpeningOperation> Active => _active;
++        public bool IsOpening(int index) => _active.Exists(op => op.ChestIndex == index);
+ 
+         public ChestOpeningService(Func<CancellationToken, UniTask<float>> waitForNextFrame = null)
+         {
+             _waitForNextFrame = waitForNextFrame ?? NextFrameAsync;
+         }
+ 
+-        public void Open(int index, float seconds, Action<int> reveal)
++        public void Open(int index, float seconds, Action<int> reveal, int capacity)
+         {
+-            CancelCurrent();
+-            Current = new ChestOpeningOperation(index);
+-            OpenAsync(Current, seconds, reveal).Forget();
++            if (_active.Count >= capacity)
++                CancelOldest();
++            var operation = new ChestOpeningOperation(index);
++            _active.Add(operation);
++            OpenAsync(operation, seconds, reveal).Forget();
+         }
+ 
+         private async UniTask OpenAsync(ChestOpeningOperation operation, float seconds, Action<int> reveal)
+@@ -28,23 +33,27 @@
+             await operation.RunAsync(seconds, _waitForNextFrame);
+ 
+             // A → B → A reuses a chest index, but each selection has its own operation.
+-            if (Current != operation)
++            if (!_active.Remove(operation))
+                 return;
+ 
+-            Current = null;
+             reveal(operation.ChestIndex);
+         }
+ 
+         public bool CancelCurrent()
+         {
+-            if (Current == null)
++            if (_active.Count == 0)
+                 return false;
++            while (_active.Count > 0)
++                CancelOldest();
++            return true;
++        }
+ 
++        private void CancelOldest()
++        {
+             // Cancellation can resume OpenAsync immediately.
+-            var previous = Current;
+-            Current = null;
++            var previous = _active[0];
++            _active.RemoveAt(0);
+             previous.Cancel();
+-            return true;
+         }
+ 
+         private static async UniTask<float> NextFrameAsync(CancellationToken token)
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/IChestOpeningService.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/IChestOpeningService.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/IChestOpeningService.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/IChestOpeningService.cs
+@@ -1,11 +1,13 @@
+ using System;
++using System.Collections.Generic;
+ 
+ namespace TreasureHunt
+ {
+     public interface IChestOpeningService
+     {
+-        ChestOpeningOperation Current { get; }
+-        void Open(int index, float seconds, Action<int> reveal);
++        IReadOnlyList<ChestOpeningOperation> Active { get; }
++        bool IsOpening(int index);
++        void Open(int index, float seconds, Action<int> reveal, int capacity);
+         bool CancelCurrent();
+     }
+ }
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/ChestView.cs
+@@ -43,7 +43,8 @@
+             _button.EnableInClassList("empty", state == ChestState.Empty);
+             _button.EnableInClassList("winner", state == ChestState.Treasure);
+             _button.EnableInClassList("opening", opening);
+-            Progress = 0;
++            if (!opening)
++                Progress = 0;
+         }
+ 
+         public void Unbind() => _button.clicked -= _click;
+diff --git a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/GamePresenter.cs b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/GamePresenter.cs
+--- a/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/GamePresenter.cs
++++ b/Variants/V3-Original/Assets/TreasureHunt/Scripts/Presentation/GamePresenter.cs
+@@ -33,7 +33,7 @@
+             for (int i = 0; i < _config.ChestCount; i++)
+             {
+                 var state = round.GetChest(i);
+-                _view.ShowChest(i, state, _session.Opening?.ChestIndex == i, round.State == RoundState.Playing);
++                _view.ShowChest(i, state, _session.IsOpening(i), round.State == RoundState.Playing);
+                 if (state == ChestState.Treasure)
+                     treasureIndex = i;
+                 else if (state == ChestState.Closed)
+@@ -50,8 +50,8 @@
+                     _view.ShowStatus("Out of attempts!", "Try your luck in a new round.", true);
+                     break;
+                 default:
+-                    if (_session.Opening != null)
+-                        _view.ShowStatus("Opening...", closedCount > 1 ? "Tap another chest to switch for free." : string.Empty);
++                    if (_session.Openings.Count > 0)
++                        _view.ShowStatus("Opening...", closedCount > _session.Openings.Count ? "Tap another chest to switch for free." : string.Empty);
+                     else
+                         _view.ShowStatus(round.AttemptsLeft == _config.MaxAttempts ? "Pick a chest" : "Keep looking!",
+                             "One chest holds the treasure.");
+@@ -61,8 +61,11 @@
+ 
+         public void Tick()
+         {
+-            if (_session.Opening is { } opening)
++            for (int i = 0; i < _session.Openings.Count; i++)
++            {
++                var opening = _session.Openings[i];
+                 _view.ShowProgress(opening.ChestIndex, opening.Progress);
++            }
+         }
+ 
+         public void Dispose()

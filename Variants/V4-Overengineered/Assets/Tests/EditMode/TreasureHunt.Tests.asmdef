@@ -1,0 +1,6 @@
+{
+  "name": "TreasureHunt.Tests",
+  "references": ["TreasureHunt", "TreasureHunt.Application", "TreasureHunt.Domain", "UniTask", "VContainer"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

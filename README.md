@@ -1,92 +1,54 @@
-# Treasure Hunt
+# Treasure Hunt · Four Architectures, One Game
 
-One of nine chests holds a prize. You have three attempts. Each opening takes two seconds. **Only a completed miss costs an attempt.**
+**How much code should it take to switch chests?** Four independent Unity projects implement the same game. Each gives the player nine chests, three attempts and two seconds to open a chest. Switch before the timer ends and the old chest closes for free. Only a completed miss spends an attempt.
 
-<p>
-  <img src="Docs/Start.png" alt="Start screen with the two balances" width="29%">
-  <img src="Docs/Opening.png" alt="Opening the second chest after a free switch" width="29%">
-  <img src="Docs/Win.png" alt="Winning chest with the payout and the Treasure found message" width="29%">
-</p>
+| [V1 · Monolith](Variants/V1-Monolith/README.md) | [V2 · Lightweight](Variants/V2-Lightweight/README.md) | [V3 · Original](Variants/V3-Original/README.md) | [V4 · Overengineered](Variants/V4-Overengineered/README.md) |
+| :---: | :---: | :---: | :---: |
+| ![Start screen with both balances](Docs/Screenshots/V1.png) | ![Opening after a switch with all three attempts left](Docs/Screenshots/V2.png) | ![Gems flying to the balance](Docs/Screenshots/V3.png) | ![Winning chest with updated balance](Docs/Screenshots/V4.png) |
 
-## Run in the Editor
+## Choose a project
 
-1. Install **Unity 6000.3.25f1** and make Git available on your PATH. The first import downloads UniTask and VContainer.
-2. Open the project folder in Unity Hub. Open [Main.unity](Assets/TreasureHunt/Scenes/Main.unity), choose a **9:16** Game view and press **Play**.
-3. Tap **Start Game**. Find the treasure to win. Three misses end the round. Play as many rounds as you like.
+Each row links to a short guide, a runnable project and the first file to read. **[V3 is the original submission](Variants/V3-Original/README.md)**, preserved from [a24a6d3](https://github.com/stalker1hunt/TreasureHunt/tree/a24a6d30e53a9f02194a900c9619a7b6494d6c4b).
 
-**Try A → B → A within two seconds.** Each switch closes the previous chest for free. Only the last A can open, two seconds after the last tap. Tapping an already opening chest leaves its timer alone.
-
-## Build
-
-Open **File → Build Profiles**. Main is already selected.
-
-- **Android APK.** Switch to **Android**, leave **Build App Bundle** off and click **Build**. Copy the `.apk` to your phone, open it and tap **Install**.
-- **Windows.** Switch to **Windows**, click **Build and Run** and select an output folder.
-
-If a target is missing, add its build support in Unity Hub.
-
-## Architecture
-
-![GameView sends input to TreasureHuntSession. The session checks the opening, resolves the round and grants wins. GamePresenter reads the balance and redraws the view.](Docs/Architecture.png)
-
-[GameScope](Assets/TreasureHunt/Scripts/Bootstrap/GameScope.cs) creates one [TreasureHuntSession](Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs) per scene through VContainer. **Start Game** creates a new round in the same session. The session picks the winning chest and calls `RewardService.Roll()` to choose the prize.
-
-On a win, [RewardService.Grant](Assets/TreasureHunt/Scripts/Rewards/RewardService.cs) credits the prize and returns control to the session. The session raises `StateChanged`. [GamePresenter](Assets/TreasureHunt/Scripts/Presentation/GamePresenter.cs) reads the updated balance and shows the win.
-
-## Round states
-
-![While playing, a tap starts a timer. Switching restarts it for free. A pause cancels it. An empty chest costs one attempt. The last miss ends the round in Lost, and treasure ends it in Won.](Docs/RoundFlow.png)
-
-[RoundState](Assets/TreasureHunt/Scripts/Gameplay/RoundState.cs) can be `Playing`, `Won` or `Lost`. During `Playing`, [ChestOpeningService](Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs) tracks the active timer. The chest stays closed in the round until that timer finishes.
-
-Only then does the session call [GameRound.TryReveal](Assets/TreasureHunt/Scripts/Gameplay/GameRound.cs). A valid reveal returns `true`, even on a miss. A rejected reveal returns `false` and changes nothing.
-
-## Decisions and trade-offs
-
-- **Feature-based layout.** I grouped related code so anyone debugging cancellation can find the service, its interface and the timer in [Opening](Assets/TreasureHunt/Scripts/Opening). I kept a key principle of Clean Architecture. The round rules stay independent of Unity, so I can test them without loading a scene.
-- **One active opening.** Cancellation can resume waiting code immediately, so the service clears its current [operation](Assets/TreasureHunt/Scripts/Opening/ChestOpeningOperation.cs) before cancelling it. It checks the operation itself on completion. In A → B → A, the two A taps share an index but have different operations.
-- **UniTask.** A `Tick` timer would save a dependency. `UniTask.NextFrame` keeps the wait and cancellation together. Tests can supply frames without waiting two seconds.
-- **Pause.** An app pause cancels the opening for free. The round and prize stay the same. A new tap starts a full timer.
-- **Rewards.** Balances persist across rounds in memory and reset on app exit. The [animation](Assets/TreasureHunt/Scripts/Presentation/RewardFlightView.cs) only changes the displayed total. Pausing or restarting mid-flight shows the full balance.
-
-## Configuration
-
-Edit [GameSettings](Assets/TreasureHunt/Configs/GameSettings.asset) before Play. Invalid round settings appear on screen at startup.
-
-| Setting | Default | Rule |
+| Project and guide | What to look for | Start reading here |
 | --- | --- | --- |
-| Chest Count (N) | 9 | At least one chest, with one winner. |
-| Max Attempts (M) | 3 | From 1 to N. |
-| Opening Seconds (T) | 2 | Positive duration for each new opening. |
-| Rewards | Coins 50–500, Gems 1–15 | Each entry is equally likely. Both amount limits are inclusive. |
-| Chest Skin | [Tropical](Assets/TreasureHunt/Configs/Chests/Tropical.asset) | A win overlays the prize and amount on the empty chest sprite. |
+| [V1 · Monolith](Variants/V1-Monolith/README.md) | One controller handles validation, the coroutine and the wallet. It reads the round from opened slots and attempts. Classic uGUI. | [MonoTreasureHuntController](Variants/V1-Monolith/Assets/TreasureHunt/Scripts/MonoTreasureHuntController.cs) |
+| [V2 · Lightweight](Variants/V2-Lightweight/README.md) | A presenter wires the same uGUI board to a C# round. [RoundState](Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/RoundState.cs) tracks Playing, Won and Lost. Task and Awaitable handle timing. | [GamePresenter](Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/GamePresenter.cs) → [TreasureHuntGame](Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs) |
+| [V3 · Original](Variants/V3-Original/README.md) | A session coordinates services. Each operation owns a timer. The config loads before UI Toolkit binds the board. | [Session](Variants/V3-Original/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntSession.cs) → [Opening service](Variants/V3-Original/Assets/TreasureHunt/Scripts/Opening/ChestOpeningService.cs) |
+| [V4 · Overengineered](Variants/V4-Overengineered/README.md) | Trace a tap through a mediator, a hierarchical state machine, a reward pipeline and reactive UI Toolkit bindings. | [GameMediator](Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/GameMediator.cs) → [SelectChestHandler](Variants/V4-Overengineered/Assets/TreasureHunt/Scripts/Application/Handlers/SelectChestHandler.cs) |
 
-**Add a currency.** In [Currencies](Assets/TreasureHunt/Configs/Currencies), select **Create → Treasure Hunt → Reward**. Give it a unique, stable ID, name and icon sprite. Add the asset to **GameSettings → Rewards** and set **Min** and **Max**. Its counter appears automatically the next time you press Play. With three or more currencies the wallet shows icons and balances without names.
+**Compare V1 and V2 first.** Follow a winning tap. V1 checks whether the winning slot is open. In V2, [GameRound.TryReveal](Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/GameRound.cs) sets the state to Won, then the presenter reads it. Both versions keep all remaining attempts.
 
-The wallet follows `GameConfig.Rewards` in order. Before creating the session, the game matches each active ID to a local name and icon in `GameSettings`. An unknown ID blocks play, shows an error on screen and logs the exception in the Console.
+## Run in Unity
 
-Import icons as **Sprite (2D and UI)** with **Single** and **Full Rect**. Add them to the [Gameplay atlas](Assets/TreasureHunt/Art/Gameplay.spriteatlasv2) and check **Pack Preview**. Keep source sprites uncompressed. The atlas uses BC7 on Windows and ASTC 5×5 on Android and iOS.
+1. Install **Unity 6000.3.25f1**. In Unity Hub choose **Add project from disk** and select one folder inside [Variants](Variants), for example **Variants/V2-Lightweight**. The repository root is a directory of projects.
+2. Open **Assets → TreasureHunt → Scenes → Main**. Select a 9:16 Game view, press **Play**, then **Start Game**.
+3. Try **A → B → A** in under two seconds. The last A gets a full timer. The previous taps cost nothing. Tap that A again and the timer keeps running.
+4. For a guaranteed win, set **Chest Count** and **Max Attempts** to 1 in **Configs → GameSettings** before Play. Restart while the prize is flying. The full balance carries into the next round.
 
-**Loading settings.** [GameScope](Assets/TreasureHunt/Scripts/Bootstrap/GameScope.cs) awaits [IGameConfigProvider.LoadAsync](Assets/TreasureHunt/Scripts/Configuration/IGameConfigProvider.cs) once per scene. The local `GameSettings` asset returns a [GameConfig](Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs) immediately. **Start Game** stays disabled while loading. Unloading the scene cancels the request.
+V1 and V2 use Unity packages only. V3 and V4 need Git and internet on the first import for UniTask and VContainer. V4 also gets R3 from OpenUPM. All four projects include their own assets and lock files.
 
-**Server settings.** A remote provider could supply the rules and reward IDs using the same interface. Replace the provider registration in `GameScope` and keep `GameSettings` for the local chest skin, currency names and icons. The local payout ranges would then be unused.
+**Build.** In **File → Build Profiles**, select **Windows → Build and Run**. For an APK, switch to **Android**, turn **Build App Bundle** off, build and install the APK on a device. Install the corresponding target module in Unity Hub first. All variants currently share the same Android application ID, so installing another variant can replace the previous one.
+
+## What changes when two chests can open at once?
+
+The default is one active opening in every version. The [parallel opening experiment](Docs/ParallelOpenings/README.md) adds a configurable limit on separate copies and includes four optional patches. The same change touched **3, 5, 7 and 20 runtime C# files** respectively.
+
+The single controller kept this edit local. V2 isolated the result rules. V3 reused the individual timer unchanged. V4 made the single-opening assumption explicit in commands, state transitions and queries. The [comparison](Docs/Comparison/README.md) covers the cost of those choices, the differences between the two UI systems, and measurements from the Windows players.
 
 ## Verification
 
-Open **Window → General → Test Runner** and run both tabs.
+V1 keeps its [manual checklist](Variants/V1-Monolith/README.md#verify-in-play) next to the controller walkthrough. V2 includes three short tests for the round. V3 and V4 also exercise the scene. Open **Window → General → Test Runner** in V2–V4 to run the available suites.
 
-- [EditMode](Assets/Tests/EditMode/TreasureHuntSessionTests.cs) covers late completions, cancellation, repeated taps, win and loss rules, reward totals, configuration and disposal.
-- [PlayMode](Assets/Tests/PlayMode/MainSceneTests.cs) swaps the provider in Main. It checks delayed loading, cancellation on scene unload, unknown reward IDs, switching and pausing. A Gems-only round verifies the single counter reaches 7.
+| Tests in each project | V1 | V2 | V3 | V4 |
+| --- | ---: | ---: | ---: | ---: |
+| EditMode | — | [3](Variants/V2-Lightweight/Assets/Tests/EditMode/RoundTests.cs) | [10](Variants/V3-Original/Assets/Tests/EditMode) | [11](Variants/V4-Overengineered/Assets/Tests/EditMode) |
+| PlayMode | — | — | [4](Variants/V3-Original/Assets/Tests/PlayMode) | [5](Variants/V4-Overengineered/Assets/Tests/PlayMode) |
 
-Minimizing the Windows player preserved all attempts. After restoring it, a new tap took the full two seconds. On an Android emulator, pressing Home preserved the attempt during opening and the full payout during the reward animation.
+The baseline projects include 33 automated cases in total. Separate Windows player runs checked switching, pause, payout and restart. All four variants built for Windows x64 and Android ARM64. See the [APK sizes and Windows runs](Docs/Comparison/README.md#android-builds) for the measurement conditions and limits.
 
-## How I used AI
+## About the experiment
 
-- **What AI wrote.** Codex wrote the C# code, UI, tests and documentation, and ran builds and checks. I used ImageGen for art and Gemini and Claude for review.
-- **Where I pushed back.** Codex first proposed separate Domain, Application and Infrastructure layers. I thought that was overengineering for this game. We debated what would change if two chests could open at once. I chose a feature-based layout where each operation owns its timer and cancellation, while the service enforces the one-chest limit.
-- **What I reviewed and changed.** I reviewed how taps, cancellation and rewards flow through the session. I chose free cancellation on pause, requested service interfaces and changed GameScope to take its UIDocument from the Inspector.
-- **One AI mistake.** Codex used the entire frame duration for the timer. Claude caught a case where the first frame after resume included time away and opened a newly selected chest instantly. The fix measures only the time since each wait began.
+I chose the four approaches, the UI split, and the behavior to compare. Codex implemented the additional versions, wrote and ran tests, and prepared the comparisons. The first uGUI scene hid the attempts panel even though its text had the correct value. A visual check caught it. The manual check now includes the visible attempts counter after a switch and a pause.
 
-## Credits
-
-[Lilita One](https://github.com/google/fonts/tree/main/ofl/lilitaone) by Juan Montoreano is licensed under the [SIL Open Font License](Assets/TreasureHunt/Art/OFL.txt).
+[Original design decisions and AI use](Variants/V3-Original/README.md#how-i-used-ai) · [Lilita One font license](Variants/V3-Original/Assets/TreasureHunt/Art/OFL.txt) · [License](LICENSE)

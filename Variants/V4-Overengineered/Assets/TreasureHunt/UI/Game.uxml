@@ -1,0 +1,19 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="Game.uss" />
+    <ui:VisualElement name="lagoon">
+        <ui:VisualElement name="safe-area">
+            <ui:VisualElement name="screen" class="title">
+                <ui:VisualElement name="wallet" />
+                <ui:VisualElement name="logo" picking-mode="Ignore" />
+                <ui:VisualElement name="hero" picking-mode="Ignore" />
+                <ui:Label name="attempts" />
+                <ui:VisualElement name="board" />
+                <ui:VisualElement name="message">
+                    <ui:Label name="status" />
+                    <ui:Label name="hint" />
+                </ui:VisualElement>
+                <ui:Button name="start" text="Start Game" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

@@ -1,0 +1,174 @@
+diff --git a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
+--- a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
++++ b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameConfig.cs
+@@ -5,13 +5,17 @@
+ {
+     public class GameConfig
+     {
++        public int MaxParallelOpenings { get; }
+         public int ChestCount { get; }
+         public int MaxAttempts { get; }
+         public float OpeningSeconds { get; }
+         public IReadOnlyList<RewardOption> Rewards { get; }
+ 
+-        public GameConfig(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards)
++        public GameConfig(int chestCount, int maxAttempts, float openingSeconds, IReadOnlyList<RewardOption> rewards,
++            int maxParallelOpenings = 1)
+         {
++            if (maxParallelOpenings < 1)
++                throw new ArgumentException("Allow at least one active opening.");
+             if (chestCount < 1)
+                 throw new ArgumentException("Set the chest count to at least 1.");
+             if (maxAttempts < 1 || maxAttempts > chestCount)
+@@ -30,6 +34,7 @@
+                     throw new ArgumentException($"Reward '{option.Id}' needs a minimum of at least 1 and a maximum at least as large.");
+             }
+ 
++            MaxParallelOpenings = maxParallelOpenings;
+             ChestCount = chestCount;
+             MaxAttempts = maxAttempts;
+             OpeningSeconds = openingSeconds;
+diff --git a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameSettingsSO.cs b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameSettingsSO.cs
+--- a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameSettingsSO.cs
++++ b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Configuration/GameSettingsSO.cs
+@@ -8,6 +8,7 @@
+     {
+         [Min(1)] [SerializeField] private int chestCount = 9;
+         [Min(1)] [SerializeField] private int maxAttempts = 3;
++        [Min(1)] [SerializeField] private int maxParallelOpenings = 1;
+         [Min(0.01f)] [SerializeField] private float openingSeconds = 2;
+         [SerializeField] private ChestSkinSO chestSkin;
+         [SerializeField] private RewardEntry[] rewards = Array.Empty<RewardEntry>();
+@@ -29,7 +30,7 @@
+ 
+                 options[i] = new RewardOption(reward.Id, entry.min, entry.max);
+             }
+-            return new GameConfig(chestCount, maxAttempts, openingSeconds, options);
++            return new GameConfig(chestCount, maxAttempts, openingSeconds, options, maxParallelOpenings);
+         }
+     }
+ }
+diff --git a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/GamePresenter.cs b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/GamePresenter.cs
+--- a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/GamePresenter.cs
++++ b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/GamePresenter.cs
+@@ -53,7 +53,7 @@
+                 if (round.IsClosed(i))
+                     closed++;
+                 view.ShowChest(i, round.IsClosed(i), round.TreasureIndex == i,
+-                    _game.OpeningIndex == i, round.State == RoundState.Playing);
++                    _game.IsOpening(i), round.State == RoundState.Playing);
+             }
+ 
+             if (round.State == RoundState.Won)
+@@ -61,8 +61,8 @@
+                     _rewards.Balance(round.Prize.Id));
+             else if (round.State == RoundState.Lost)
+                 view.ShowStatus("Out of attempts!", "Try your luck in a new round.", true);
+-            else if (_game.OpeningIndex >= 0)
+-                view.ShowStatus("Opening...", closed > 1 ? "Tap another chest to switch for free." : "");
++            else if (_game.ActiveCount > 0)
++                view.ShowStatus("Opening...", closed > _game.ActiveCount ? "Tap another chest to switch for free." : "");
+             else
+                 view.ShowStatus(round.AttemptsLeft == _config.MaxAttempts ? "Pick a chest" : "Keep looking!",
+                     "One chest holds the treasure.");
+diff --git a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs
+--- a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs
++++ b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Collections.Generic;
+ using System.Threading;
+ using System.Threading.Tasks;
+ using UnityEngine;
+@@ -11,12 +12,13 @@
+         private readonly GameConfig _config;
+         private readonly RewardService _rewards;
+         private readonly Random _random;
+-        private CancellationTokenSource _opening;
++        private readonly List<(int Index, CancellationTokenSource Timer)> _active = new();
+ 
+         public event Action Changed;
+         public event Action<int, float> Progress;
+         public GameRound Round { get; private set; }
+-        public int OpeningIndex { get; private set; } = -1;
++        public int ActiveCount => _active.Count;
++        public bool IsOpening(int index) => _active.Exists(item => item.Index == index);
+ 
+         public TreasureHuntGame(GameConfig config, RewardService rewards, Random random)
+         {
+@@ -36,13 +38,13 @@
+ 
+         public async Task SelectChestAsync(int index)
+         {
+-            if (Round == null || !Round.CanOpen(index) || OpeningIndex == index)
++            if (Round == null || !Round.CanOpen(index) || IsOpening(index))
+                 return;
+ 
+-            _opening?.Cancel();
++            if (_active.Count >= Math.Min(_config.MaxParallelOpenings, Round.AttemptsLeft))
++                CancelOldest();
+             using var current = new CancellationTokenSource();
+-            _opening = current;
+-            OpeningIndex = index;
++            _active.Add((index, current));
+             double start = Time.realtimeSinceStartupAsDouble;
+             Changed?.Invoke();
+ 
+@@ -63,26 +65,34 @@
+                 return;
+             }
+ 
+-            if (_opening != current)
++            if (!_active.Remove((index, current)))
+                 return;
+-
+-            _opening = null;
+-            OpeningIndex = -1;
+             if (Round.TryReveal(index) && Round.State == RoundState.Won)
+                 _rewards.Grant(Round.Prize);
++            if (Round.State != RoundState.Playing)
++                CancelAll();
+             Changed?.Invoke();
+         }
+ 
+         public void CancelOpening()
+         {
+-            if (_opening == null)
++            if (_active.Count == 0)
+                 return;
++            CancelAll();
++            Changed?.Invoke();
++        }
+ 
+-            var previous = _opening;
+-            _opening = null;
+-            OpeningIndex = -1;
+-            previous.Cancel();
+-            Changed?.Invoke();
++        private void CancelAll()
++        {
++            while (_active.Count > 0)
++                CancelOldest();
++        }
++
++        private void CancelOldest()
++        {
++            var oldest = _active[0].Timer;
++            _active.RemoveAt(0);
++            oldest.Cancel();
+         }
+     }
+ }
+diff --git a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Views/ChestView.cs b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Views/ChestView.cs
+--- a/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Views/ChestView.cs
++++ b/Variants/V2-Lightweight/Assets/TreasureHunt/Scripts/Views/ChestView.cs
+@@ -33,7 +33,8 @@
+             chest.rectTransform.anchoredPosition = new Vector2(0, opening ? 14 : 0);
+             pile.gameObject.SetActive(false);
+             track.SetActive(opening);
+-            fill.fillAmount = 0;
++            if (!opening)
++                fill.fillAmount = 0;
+         }
+ 
+         public void SetProgress(float progress) => fill.fillAmount = progress;
