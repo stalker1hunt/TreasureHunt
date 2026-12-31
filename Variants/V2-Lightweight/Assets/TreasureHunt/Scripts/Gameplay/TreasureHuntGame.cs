@@ -1,8 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
-using Random = System.Random;
 
 namespace TreasureHunt
 {
@@ -11,6 +9,7 @@ namespace TreasureHunt
         private readonly GameConfig _config;
         private readonly RewardService _rewards;
         private readonly Random _random;
+        private readonly Func<float, Action<float>, CancellationToken, Task> _wait;
         private CancellationTokenSource _opening;
 
         public event Action Changed;
@@ -18,11 +17,13 @@ namespace TreasureHunt
         public GameRound Round { get; private set; }
         public int OpeningIndex { get; private set; } = -1;
 
-        public TreasureHuntGame(GameConfig config, RewardService rewards, Random random)
+        public TreasureHuntGame(GameConfig config, RewardService rewards, Random random,
+            Func<float, Action<float>, CancellationToken, Task> wait)
         {
             _config = config;
             _rewards = rewards;
             _random = random;
+            _wait = wait;
         }
 
         public void StartRound()
@@ -39,30 +40,22 @@ namespace TreasureHunt
             if (Round == null || !Round.CanOpen(index) || OpeningIndex == index)
                 return;
 
-            _opening?.Cancel();
+            StopOpening();
             using var current = new CancellationTokenSource();
             _opening = current;
             OpeningIndex = index;
-            double start = Time.realtimeSinceStartupAsDouble;
             Changed?.Invoke();
 
             try
             {
-                while (true)
-                {
-                    await Awaitable.NextFrameAsync(current.Token);
-                    current.Token.ThrowIfCancellationRequested();
-                    double elapsed = Time.realtimeSinceStartupAsDouble - start;
-                    if (elapsed >= _config.OpeningSeconds)
-                        break;
-                    Progress?.Invoke(index, (float)(elapsed / _config.OpeningSeconds));
-                }
+                await _wait(_config.OpeningSeconds, value => Progress?.Invoke(index, value), current.Token);
             }
             catch (OperationCanceledException) when (current.IsCancellationRequested)
             {
                 return;
             }
 
+            // A → B → A reuses a chest index, but each tap has its own token source.
             if (_opening != current)
                 return;
 
@@ -78,11 +71,16 @@ namespace TreasureHunt
             if (_opening == null)
                 return;
 
+            StopOpening();
+            Changed?.Invoke();
+        }
+
+        private void StopOpening()
+        {
             var previous = _opening;
             _opening = null;
             OpeningIndex = -1;
-            previous.Cancel();
-            Changed?.Invoke();
+            previous?.Cancel();
         }
     }
 }

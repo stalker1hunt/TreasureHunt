@@ -40,4 +40,8 @@ V1 has no test assemblies or Unity Test Framework dependency. Run these checks i
 
 The original brief preferred Task or UniTask. This version uses a coroutine to keep cancellation in one component. [Compare the Task version](../V2-Lightweight/Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs).
 
+## Text
+
+All labels use TextMeshPro, which ships with Unity's uGUI package. The [font asset](Assets/TreasureHunt/Art/LilitaOne%20SDF.asset) is a static atlas with the printable ASCII characters and a few common symbols. A letter outside that set, for example in a new currency name, falls back to Liberation Sans. To include it, select the font asset, click **Update Atlas Texture**, add the characters and generate it again. The outline and shadow come from the three `LilitaOne SDF` materials next to it. `Assets/TextMesh Pro` holds Unity's standard TMP resources.
+
 The font is [Lilita One](Assets/TreasureHunt/Art/OFL.txt) by Juan Montoreano.

@@ -2,7 +2,7 @@
 
 [Back to the four projects](../../README.md) · [Source and player measurements](../Comparison/README.md)
 
-The four projects ship with exactly **one** active opening. These optional patches implement the same change on separate copies. The V1 and V2 patches change gameplay and UI code only. V3 and V4 also include test changes. The demonstration leaves the initial rules of each baseline intact.
+The four projects ship with exactly **one** active opening. The same change was implemented on a separate copy of each one. Optional patches are included for V1, V3 and V4. For V2, only the results are listed. The V1 change covers gameplay and UI code only. The other three also include test changes. The demonstration leaves the initial rules of each baseline intact.
 
 ## The player contract
 
@@ -14,14 +14,14 @@ The four projects ship with exactly **one** active opening. These optional patch
 
 ## Compare the changes
 
-| Patch | Runtime C# files | Lines added / removed | Test files | EditMode + PlayMode |
+| Version | Runtime C# files | Lines added / removed | Test files | EditMode + PlayMode |
 | --- | ---: | ---: | ---: | ---: |
 | [V1 · Monolith](V1-Monolith.patch) | 3 | +27 / −20 | 0 | — |
-| [V2 · Lightweight](V2-Lightweight.patch) | 5 | +39 / −22 | 0 | 3 + 0 |
+| V2 · Lightweight | 5 | +36 / −22 | 1 | 8 + 0 |
 | [V3 · Original](V3-Original.patch) | 7 | +49 / −23 | 2 | 12 + 4 |
 | [V4 · Overengineered](V4-Overengineered.patch) | 20 | +109 / −48 | 2 | 14 + 6 |
 
-The counts describe the suites available after applying each patch. The three V2 tests cover round rules only. For the two-timer behavior, follow the steps below in Play. The line counts come from the added and removed runtime C# lines in these exact patches, including formatting. V4 also writes one serialized default. The test changes are excluded from the runtime line counts. The implementations were developed in parallel, so a wall-clock comparison would be misleading.
+The counts describe the suites available after each change. V2 checks the two-timer rules in EditMode with a timer supplied by the test. To see both progress bars in V1, follow the steps below in Play. The line counts come from the added and removed runtime C# lines of each change, including formatting. V4 also writes one serialized default. The test changes are excluded from the runtime line counts. The implementations were developed in parallel, so a wall-clock comparison would be misleading.
 
 **V1.** The [controller](../../Variants/V1-Monolith/Assets/TreasureHunt/Scripts/MonoTreasureHuntController.cs) can keep an ordered list of coroutine handles. It already owns selection, cancellation and the attempt count. This localized the edit. Exercising it takes a running scene.
 
@@ -40,7 +40,7 @@ git apply --check Docs/ParallelOpenings/V3-Original.patch
 git apply Docs/ParallelOpenings/V3-Original.patch
 ```
 
-Open the corresponding project, set **Max Parallel Openings** to **2** in **Assets → TreasureHunt → Configs → GameSettings**, and enter Play. Use at least three chests, two attempts and a long enough timer to see both bars. Try A → B → C, then pause. To check the old behavior, set the limit back to 1. V2 has EditMode tests. V3 and V4 have both EditMode and PlayMode suites.
+Open the corresponding project, set **Max Parallel Openings** to **2** in **Assets → TreasureHunt → Configs → GameSettings**, and enter Play. Use at least three chests, two attempts and a long enough timer to see both bars. Try A → B → C, then pause. To check the old behavior, set the limit back to 1. V3 and V4 have both EditMode and PlayMode suites.
 
 Before reversing the patch, exit Play, restore the Inspector value and undo any unrelated local edits you made to the affected files. A temporary working copy is useful here.
 

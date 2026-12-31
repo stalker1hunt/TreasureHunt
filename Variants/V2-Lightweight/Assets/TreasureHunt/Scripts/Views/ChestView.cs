@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,7 +13,7 @@ namespace TreasureHunt
         [SerializeField] private Image fill;
         [SerializeField] private RectTransform pile;
         [SerializeField] private Image[] pieces;
-        [SerializeField] private Text amountLabel;
+        [SerializeField] private TMP_Text amountLabel;
 
         private ChestSkinSO _skin;
         public RectTransform Pile => pile;

@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -6,8 +7,8 @@ namespace TreasureHunt
     public class RewardCounterView : MonoBehaviour
     {
         [SerializeField] private Image icon;
-        [SerializeField] private Text label;
-        [SerializeField] private Text value;
+        [SerializeField] private TMP_Text label;
+        [SerializeField] private TMP_Text value;
 
         private bool _compact;
         public Image Icon => icon;

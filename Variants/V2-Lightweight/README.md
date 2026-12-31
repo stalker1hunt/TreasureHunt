@@ -2,7 +2,7 @@
 
 [All four versions](../../README.md) · [Previous · Monolith](../V1-Monolith/README.md) · [Next · Original](../V3-Original/README.md) · [Two-timer change](../../Docs/ParallelOpenings/README.md)
 
-**Start at [GamePresenter](Assets/TreasureHunt/Scripts/GamePresenter.cs).** This scene component creates the game and reward service, connects the uGUI buttons and listens for board changes and progress updates. Follow a tap from [GameView](Assets/TreasureHunt/Scripts/Views/GameView.cs) into [TreasureHuntGame](Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs). [GameRound](Assets/TreasureHunt/Scripts/Gameplay/GameRound.cs) decides the result.
+**Start at [GamePresenter](Assets/TreasureHunt/Scripts/GamePresenter.cs).** This scene component creates the game and reward service, connects the uGUI buttons, runs the frame timer and listens for board changes and progress updates. Follow a tap from [GameView](Assets/TreasureHunt/Scripts/Views/GameView.cs) into [TreasureHuntGame](Assets/TreasureHunt/Scripts/Gameplay/TreasureHuntGame.cs). [GameRound](Assets/TreasureHunt/Scripts/Gameplay/GameRound.cs) decides the result.
 
 ## Run
 
@@ -15,13 +15,13 @@ For Windows, choose **File → Build Profiles → Windows → Build and Run**. F
 ```text
 GameView → GamePresenter → TreasureHuntGame.SelectChestAsync
              ↑                         │
-             │ progress                ├─ await the next Unity frame
+             │ progress                ├─ await the timer passed in by GamePresenter
              │                         ├─ GameRound.TryReveal
              │                         └─ RewardService.Grant on a win
              └──────── Changed after the result ─────────┘
 ```
 
-The presenter awaits a C# `Task`. The game calls Unity's built-in `Awaitable.NextFrameAsync` to update progress each frame. Selecting another eligible chest cancels the current wait. Each opening has its own cancellation token source. In A → B → A the game checks the source before revealing the chest, so only the last A can finish.
+The presenter awaits a C# `Task`. It also passes the game its timer, a method that calls Unity's built-in `Awaitable.NextFrameAsync` and reports progress each frame. The game itself has no Unity references, so a test can pass in a timer of its own. Selecting another eligible chest cancels the current wait. Each opening has its own cancellation token source. In A → B → A the game checks the source before revealing the chest, so only the last A can finish.
 
 ## Follow the round
 
@@ -46,8 +46,15 @@ Try one chest and one attempt in [GameSettings](Assets/TreasureHunt/Configs/Game
 
 ## Verify
 
-In **Window → General → Test Runner → EditMode**, run the [three round tests](Assets/Tests/EditMode/RoundTests.cs). They cover selecting an empty chest twice, winning on the last attempt and losing on the final miss.
+In **Window → General → Test Runner → EditMode**, run all six tests.
 
-Check the timer manually in Play. Tap A → B → A within two seconds. Only the last A should show progress, with all three attempts intact. Pause the app before it finishes, return and check that the chest is closed.
+- [RoundTests](Assets/Tests/EditMode/RoundTests.cs) cover selecting an empty chest twice, winning on the last attempt and losing on the final miss.
+- [OpeningTests](Assets/Tests/EditMode/OpeningTests.cs) cover A → B → A with late timers, pausing and tapping the same chest again.
+
+The tests replace the real timer, so check it once in Play. Tap A → B → A within two seconds. Only the last A should show progress, with all three attempts intact. Pause the app before it finishes, return and check that the chest is closed.
+
+## Text
+
+All labels use TextMeshPro, which ships with Unity's uGUI package. The [font asset](Assets/TreasureHunt/Art/LilitaOne%20SDF.asset) is a static atlas with the printable ASCII characters and a few common symbols. A letter outside that set, for example in a new currency name, falls back to Liberation Sans. To include it, select the font asset, click **Update Atlas Texture**, add the characters and generate it again. The outline and shadow come from the three `LilitaOne SDF` materials next to it. `Assets/TextMesh Pro` holds Unity's standard TMP resources.
 
 The font is [Lilita One](Assets/TreasureHunt/Art/OFL.txt) by Juan Montoreano.

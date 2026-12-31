@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace TreasureHunt
@@ -31,7 +33,7 @@ namespace TreasureHunt
 
             var random = new System.Random();
             _rewards = new RewardService(random);
-            _game = new TreasureHuntGame(_config, _rewards, random);
+            _game = new TreasureHuntGame(_config, _rewards, random, WaitAsync);
             _game.Changed += Render;
             _game.Progress += view.ShowProgress;
             view.Bind(_config.ChestCount, _config.MaxAttempts, settings.ChestSkin, settings.Rewards,
@@ -41,6 +43,20 @@ namespace TreasureHunt
         private async void SelectChest(int index)
         {
             await _game.SelectChestAsync(index);
+        }
+
+        private static async Task WaitAsync(float seconds, Action<float> progress, CancellationToken token)
+        {
+            double start = Time.realtimeSinceStartupAsDouble;
+            while (true)
+            {
+                await Awaitable.NextFrameAsync(token);
+                token.ThrowIfCancellationRequested();
+                double elapsed = Time.realtimeSinceStartupAsDouble - start;
+                if (elapsed >= seconds)
+                    return;
+                progress((float)(elapsed / seconds));
+            }
         }
 
         private void Render()

@@ -1,5 +1,5 @@
 {
   "name": "TreasureHunt",
   "rootNamespace": "TreasureHunt",
-  "references": ["UnityEngine.UI"]
+  "references": ["Unity.TextMeshPro", "UnityEngine.UI"]
 }

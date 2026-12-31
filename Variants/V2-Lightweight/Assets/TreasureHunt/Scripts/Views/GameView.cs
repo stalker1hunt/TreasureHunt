@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -10,10 +11,10 @@ namespace TreasureHunt
         [SerializeField] private RectTransform wallet;
         [SerializeField] private RectTransform logo;
         [SerializeField] private GameObject island;
-        [SerializeField] private Text attempts;
+        [SerializeField] private TMP_Text attempts;
         [SerializeField] private GridLayoutGroup board;
-        [SerializeField] private Text status;
-        [SerializeField] private Text hint;
+        [SerializeField] private TMP_Text status;
+        [SerializeField] private TMP_Text hint;
         [SerializeField] private Button start;
         [SerializeField] private ChestView chestPrefab;
         [SerializeField] private RewardCounterView counterPrefab;
